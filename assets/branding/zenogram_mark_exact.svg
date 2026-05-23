@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <rect x="92" y="92" width="840" height="840" rx="188" fill="#050505" />
+  <path
+    d="M250 258H762V286L459 736H790"
+    fill="none"
+    stroke="#F5EFE3"
+    stroke-linejoin="miter"
+    stroke-linecap="square"
+    stroke-width="82"
+  />
+  <path
+    d="M250 374H598L329 780H790"
+    fill="none"
+    stroke="#F5EFE3"
+    stroke-linejoin="miter"
+    stroke-linecap="square"
+    stroke-width="82"
+  />
+</svg>

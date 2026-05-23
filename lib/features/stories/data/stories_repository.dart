@@ -1,0 +1,431 @@
+import 'dart:async';
+
+import 'package:handy_tdlib/handy_tdlib.dart' as td;
+import 'package:zenogram/core/telegram/tdlib_bridge.dart';
+import 'package:zenogram/core/telegram/telegram_client.dart';
+import 'package:zenogram/core/telegram/telegram_service_locator.dart';
+import 'package:zenogram/features/chats/domain/chat_summary.dart';
+import 'package:zenogram/features/stories/domain/story_models.dart';
+
+abstract class StoriesRepository {
+  List<StoryPreview> get currentPreviews;
+  Stream<List<StoryPreview>> watchPreviews();
+  Future<void> refreshForChats(Iterable<ChatSummary> chats);
+  Future<StoryDetail?> loadStory({
+    required int senderChatId,
+    required int storyId,
+  });
+  Future<void> downloadStoryMedia(StoryDetail story);
+}
+
+class TelegramStoriesRepository implements StoriesRepository {
+  TelegramStoriesRepository._({required TdlibBridge bridge}) : _bridge = bridge {
+    _updatesSubscription = _bridge.updates.listen(_handleUpdate);
+    TelegramServiceLocator.instance.runtime.addListener(_handleRuntimeChanged);
+  }
+
+  static StoriesRepository instance() {
+    final bridge = TelegramServiceLocator.instance.tdlibBridge;
+    if (bridge == null) {
+      return UnsupportedStoriesRepository.instance();
+    }
+    return _instance ??= TelegramStoriesRepository._(bridge: bridge);
+  }
+
+  static TelegramStoriesRepository? _instance;
+
+  final TdlibBridge _bridge;
+  final StreamController<List<StoryPreview>> _previewsController =
+      StreamController<List<StoryPreview>>.broadcast();
+  final Map<int, _ChatStoryState> _storiesByChat = {};
+  final Map<String, StoryDetail> _detailCache = {};
+  final Map<int, _ChatMeta> _chatMeta = {};
+  StreamSubscription<Map<String, dynamic>>? _updatesSubscription;
+
+  @override
+  List<StoryPreview> get currentPreviews => _sortedPreviews();
+
+  @override
+  Stream<List<StoryPreview>> watchPreviews() async* {
+    yield currentPreviews;
+    yield* _previewsController.stream;
+  }
+
+  @override
+  Future<void> refreshForChats(Iterable<ChatSummary> chats) async {
+    final eligibleChats = chats
+        .where((chat) => chat.type != TelegramConversationType.bot)
+        .take(40)
+        .toList(growable: false);
+    _cacheChatMeta(eligibleChats);
+
+    final next = <int, _ChatStoryState>{};
+    for (final chat in eligibleChats) {
+      final response = await _bridge.request({
+        '@type': 'getChatActiveStories',
+        'chat_id': chat.chatId,
+      });
+      if (_is404(response)) {
+        continue;
+      }
+      _throwIfError(response);
+      final activeStories = td.ChatActiveStories.fromJson(response);
+      if (activeStories.stories.isEmpty || activeStories.order == 0) {
+        continue;
+      }
+      next[chat.chatId] = _ChatStoryState.fromTd(activeStories);
+    }
+
+    _storiesByChat
+      ..clear()
+      ..addAll(next);
+    _emitPreviews();
+  }
+
+  @override
+  Future<StoryDetail?> loadStory({
+    required int senderChatId,
+    required int storyId,
+  }) async {
+    final cacheKey = _storyCacheKey(senderChatId, storyId);
+    final cached = _detailCache[cacheKey];
+    if (cached != null) {
+      return cached;
+    }
+
+    final response = await _bridge.request({
+      '@type': 'getStory',
+      'story_sender_chat_id': senderChatId,
+      'story_id': storyId,
+      'only_local': false,
+    });
+    if (_is404(response)) {
+      return null;
+    }
+    _throwIfError(response);
+    final detail = _storyDetailFromTd(td.Story.fromJson(response));
+    if (detail != null) {
+      _detailCache[cacheKey] = detail;
+    }
+    return detail;
+  }
+
+  @override
+  Future<void> downloadStoryMedia(StoryDetail story) async {
+    if (story.mediaFileId == null || story.mediaPath != null) {
+      return;
+    }
+    _bridge.send({
+      '@type': 'downloadFile',
+      'file_id': story.mediaFileId,
+      'priority': story.kind == StoryContentKind.video ? 20 : 12,
+      'synchronous': false,
+    });
+  }
+
+  void _handleUpdate(Map<String, dynamic> update) {
+    final type = update['@type'] as String?;
+    switch (type) {
+      case 'updateChatActiveStories':
+        final activeStories =
+            td.ChatActiveStories.fromJson(update['active_stories']);
+        if (activeStories.stories.isEmpty || activeStories.order == 0) {
+          _storiesByChat.remove(activeStories.chatId);
+        } else {
+          _storiesByChat[activeStories.chatId] =
+              _ChatStoryState.fromTd(activeStories);
+        }
+        _emitPreviews();
+        break;
+      case 'updateStory':
+        final story = td.Story.fromJson(update['story']);
+        final detail = _storyDetailFromTd(story);
+        if (detail != null) {
+          _detailCache[_storyCacheKey(story.senderChatId, story.id)] = detail;
+        }
+        break;
+      case 'updateStoryDeleted':
+        final senderChatId = update['story_sender_chat_id'] as int?;
+        final storyId = update['story_id'] as int?;
+        if (senderChatId == null || storyId == null) {
+          return;
+        }
+        _detailCache.remove(_storyCacheKey(senderChatId, storyId));
+        final state = _storiesByChat[senderChatId];
+        if (state == null) {
+          return;
+        }
+        final nextStoryIds = state.storyIds.where((id) => id != storyId).toList();
+        if (nextStoryIds.isEmpty) {
+          _storiesByChat.remove(senderChatId);
+        } else {
+          _storiesByChat[senderChatId] = state.copyWith(storyIds: nextStoryIds);
+        }
+        _emitPreviews();
+        break;
+      case 'updateFile':
+        _handleFileUpdate(update['file'] as Map<String, dynamic>?);
+        break;
+    }
+  }
+
+  void _handleFileUpdate(Map<String, dynamic>? rawFile) {
+    if (rawFile == null) {
+      return;
+    }
+
+    final file = td.File.fromJson(rawFile);
+    final localPath = _completedPath(file);
+    if (localPath == null) {
+      return;
+    }
+
+    var changed = false;
+    final nextEntries = <String, StoryDetail>{};
+    for (final entry in _detailCache.entries) {
+      if (entry.value.mediaFileId == file.id) {
+        nextEntries[entry.key] = StoryDetail(
+          senderChatId: entry.value.senderChatId,
+          storyId: entry.value.storyId,
+          senderTitle: entry.value.senderTitle,
+          date: entry.value.date,
+          kind: entry.value.kind,
+          caption: entry.value.caption,
+          mediaFileId: entry.value.mediaFileId,
+          mediaPath: localPath,
+          isPostedToChatPage: entry.value.isPostedToChatPage,
+          canReply: entry.value.canReply,
+          canGetStatistics: entry.value.canGetStatistics,
+        );
+        changed = true;
+      } else {
+        nextEntries[entry.key] = entry.value;
+      }
+    }
+
+    if (changed) {
+      _detailCache
+        ..clear()
+        ..addAll(nextEntries);
+    }
+  }
+
+  void _cacheChatMeta(Iterable<ChatSummary> chats) {
+    for (final chat in chats) {
+      _chatMeta[chat.chatId] = _ChatMeta(
+        title: chat.title,
+        avatarLabel: chat.avatarLabel,
+      );
+    }
+  }
+
+  List<StoryPreview> _sortedPreviews() {
+    final entries = _storiesByChat.entries.toList(growable: false)
+      ..sort((left, right) => right.value.order.compareTo(left.value.order));
+
+    return entries
+        .map((entry) {
+          final meta = _chatMeta[entry.key];
+          return StoryPreview(
+            senderChatId: entry.key,
+            senderTitle: meta?.title ?? 'Stories',
+            senderAvatarLabel: meta?.avatarLabel ?? _avatarLabelForTitle(meta?.title ?? 'Stories'),
+            latestStoryId: entry.value.storyIds.last,
+            unreadCount: entry.value.storyIds
+                .where((storyId) => storyId > entry.value.maxReadStoryId)
+                .length,
+            storyCount: entry.value.storyIds.length,
+            storyIds: entry.value.storyIds,
+          );
+        })
+        .toList(growable: false);
+  }
+
+  StoryDetail? _storyDetailFromTd(td.Story story) {
+    final senderTitle = _chatMeta[story.senderChatId]?.title ?? 'Story';
+    final caption = story.caption.text.trim();
+    final content = story.content;
+    if (content is td.StoryContentPhoto) {
+      final selected = content.photo.sizes.isEmpty
+          ? null
+          : content.photo.sizes.reduce(
+              (left, right) => (left.width * left.height) >=
+                      (right.width * right.height)
+                  ? left
+                  : right,
+            );
+      return StoryDetail(
+        senderChatId: story.senderChatId,
+        storyId: story.id,
+        senderTitle: senderTitle,
+        date: story.date,
+        kind: StoryContentKind.photo,
+        caption: caption,
+        mediaFileId: selected?.photo.id,
+        mediaPath: selected == null ? null : _completedPath(selected.photo),
+        isPostedToChatPage: story.isPostedToChatPage,
+        canReply: story.canBeReplied,
+        canGetStatistics: story.canGetStatistics,
+      );
+    }
+    if (content is td.StoryContentVideo) {
+      return StoryDetail(
+        senderChatId: story.senderChatId,
+        storyId: story.id,
+        senderTitle: senderTitle,
+        date: story.date,
+        kind: StoryContentKind.video,
+        caption: caption,
+        mediaFileId: content.video.video.id,
+        mediaPath: _completedPath(content.video.video),
+        isPostedToChatPage: story.isPostedToChatPage,
+        canReply: story.canBeReplied,
+        canGetStatistics: story.canGetStatistics,
+      );
+    }
+    return StoryDetail(
+      senderChatId: story.senderChatId,
+      storyId: story.id,
+      senderTitle: senderTitle,
+      date: story.date,
+      kind: StoryContentKind.unsupported,
+      caption: caption,
+      isPostedToChatPage: story.isPostedToChatPage,
+      canReply: story.canBeReplied,
+      canGetStatistics: story.canGetStatistics,
+    );
+  }
+
+  String? _completedPath(td.File file) {
+    final local = file.local;
+    if (!local.isDownloadingCompleted) {
+      return null;
+    }
+    final path = local.path;
+    if (path.isEmpty) {
+      return null;
+    }
+    return path;
+  }
+
+  String _storyCacheKey(int senderChatId, int storyId) =>
+      '$senderChatId:$storyId';
+
+  String _avatarLabelForTitle(String title) {
+    final words = title
+        .trim()
+        .split(RegExp(r'\s+'))
+        .where((word) => word.isNotEmpty)
+        .toList(growable: false);
+    if (words.isEmpty) {
+      return 'S';
+    }
+    if (words.length == 1) {
+      return words.first.substring(0, 1).toUpperCase();
+    }
+    return '${words.first[0]}${words[1][0]}'.toUpperCase();
+  }
+
+  bool _is404(Map<String, dynamic> response) {
+    return response['@type'] == 'error' && response['code'] == 404;
+  }
+
+  void _throwIfError(Map<String, dynamic> response) {
+    if (response['@type'] == 'error') {
+      throw StateError(response['message'] as String? ?? 'TDLib error');
+    }
+  }
+
+  void _emitPreviews() {
+    _previewsController.add(currentPreviews);
+  }
+
+  void dispose() {
+    TelegramServiceLocator.instance.runtime.removeListener(_handleRuntimeChanged);
+    _updatesSubscription?.cancel();
+    _previewsController.close();
+  }
+
+  void _handleRuntimeChanged() {
+    _storiesByChat.clear();
+    _detailCache.clear();
+    _chatMeta.clear();
+    _emitPreviews();
+  }
+}
+
+class UnsupportedStoriesRepository implements StoriesRepository {
+  UnsupportedStoriesRepository._();
+
+  factory UnsupportedStoriesRepository.instance() {
+    return _instance ??= UnsupportedStoriesRepository._();
+  }
+
+  static UnsupportedStoriesRepository? _instance;
+
+  @override
+  List<StoryPreview> get currentPreviews => const [];
+
+  @override
+  Future<void> downloadStoryMedia(StoryDetail story) async {
+    throw UnsupportedError('Stories are not available on this platform.');
+  }
+
+  @override
+  Future<StoryDetail?> loadStory({
+    required int senderChatId,
+    required int storyId,
+  }) async {
+    throw UnsupportedError('Stories are not available on this platform.');
+  }
+
+  @override
+  Future<void> refreshForChats(Iterable<ChatSummary> chats) async {
+    throw UnsupportedError('Stories are not available on this platform.');
+  }
+
+  @override
+  Stream<List<StoryPreview>> watchPreviews() => const Stream.empty();
+}
+
+class _ChatStoryState {
+  const _ChatStoryState({
+    required this.order,
+    required this.maxReadStoryId,
+    required this.storyIds,
+  });
+
+  factory _ChatStoryState.fromTd(td.ChatActiveStories stories) {
+    return _ChatStoryState(
+      order: stories.order,
+      maxReadStoryId: stories.maxReadStoryId,
+      storyIds: stories.stories.map((story) => story.storyId).toList(growable: false),
+    );
+  }
+
+  final int order;
+  final int maxReadStoryId;
+  final List<int> storyIds;
+
+  _ChatStoryState copyWith({
+    int? order,
+    int? maxReadStoryId,
+    List<int>? storyIds,
+  }) {
+    return _ChatStoryState(
+      order: order ?? this.order,
+      maxReadStoryId: maxReadStoryId ?? this.maxReadStoryId,
+      storyIds: storyIds ?? this.storyIds,
+    );
+  }
+}
+
+class _ChatMeta {
+  const _ChatMeta({
+    required this.title,
+    required this.avatarLabel,
+  });
+
+  final String title;
+  final String avatarLabel;
+}

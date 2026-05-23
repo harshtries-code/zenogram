@@ -1,0 +1,2160 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Zenogram Android UI Visualization</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;700;900&family=Inter:wght@500;600;700;800&family=Material+Symbols+Rounded:opsz,wght,FILL,GRAD@24,500,0,0"
+      rel="stylesheet"
+    />
+    <style>
+      :root {
+        color-scheme: light;
+        --stage: linear-gradient(180deg, #eef5fb 0%, #ddeaf5 100%);
+        --panel: rgba(255, 255, 255, 0.68);
+        --panel-border: rgba(28, 48, 77, 0.08);
+        --panel-shadow: 0 28px 70px rgba(39, 74, 117, 0.14);
+        --shell: #11151d;
+        --shell-edge: rgba(255, 255, 255, 0.08);
+        --screen-bg: #ffffff;
+        --screen-bg-soft: #f5f8fc;
+        --screen-bg-strong: #eef3f8;
+        --screen-border: rgba(48, 71, 109, 0.12);
+        --text: #1f2f46;
+        --text-muted: #6e829d;
+        --text-faint: #97a7bb;
+        --accent: #229ed9;
+        --accent-strong: #178ec7;
+        --accent-soft: rgba(34, 158, 217, 0.12);
+        --accent-green: #31b97a;
+        --accent-red: #f36f63;
+        --accent-gold: #f3a545;
+        --nav-bg: rgba(255, 255, 255, 0.86);
+        --nav-shadow: 0 20px 36px rgba(40, 65, 99, 0.14);
+        --radius-xl: 30px;
+        --radius-lg: 22px;
+        --radius-md: 18px;
+        --radius-sm: 14px;
+      }
+
+      body[data-theme="telegram-dark"] {
+        color-scheme: dark;
+        --stage: linear-gradient(180deg, #0f1723 0%, #0a1018 100%);
+        --panel: rgba(16, 21, 31, 0.78);
+        --panel-border: rgba(255, 255, 255, 0.08);
+        --panel-shadow: 0 28px 70px rgba(0, 0, 0, 0.28);
+        --shell: #05070b;
+        --shell-edge: rgba(255, 255, 255, 0.08);
+        --screen-bg: #18222d;
+        --screen-bg-soft: #202d3b;
+        --screen-bg-strong: #223243;
+        --screen-border: rgba(255, 255, 255, 0.08);
+        --text: #eff6ff;
+        --text-muted: #9db0c5;
+        --text-faint: #74859b;
+        --accent: #63b6e6;
+        --accent-strong: #48a8dd;
+        --accent-soft: rgba(99, 182, 230, 0.16);
+        --accent-green: #4bcc8e;
+        --accent-red: #ff8a80;
+        --accent-gold: #f0b557;
+        --nav-bg: rgba(29, 40, 52, 0.92);
+        --nav-shadow: 0 20px 36px rgba(0, 0, 0, 0.32);
+      }
+
+      body[data-theme="zenogram-vault"] {
+        color-scheme: dark;
+        --stage: linear-gradient(180deg, #16181d 0%, #0d0f12 100%);
+        --panel: rgba(18, 21, 28, 0.82);
+        --panel-border: rgba(255, 255, 255, 0.08);
+        --panel-shadow: 0 28px 70px rgba(0, 0, 0, 0.32);
+        --shell: #030406;
+        --shell-edge: rgba(255, 255, 255, 0.08);
+        --screen-bg: #111418;
+        --screen-bg-soft: #191d23;
+        --screen-bg-strong: #1f252d;
+        --screen-border: rgba(255, 255, 255, 0.08);
+        --text: #f6f0e7;
+        --text-muted: #b5b1ab;
+        --text-faint: #7f8793;
+        --accent: #6ea8ff;
+        --accent-strong: #4f90ff;
+        --accent-soft: rgba(110, 168, 255, 0.16);
+        --accent-green: #56cc95;
+        --accent-red: #f08a80;
+        --accent-gold: #efb469;
+        --nav-bg: rgba(22, 27, 34, 0.92);
+        --nav-shadow: 0 20px 36px rgba(0, 0, 0, 0.34);
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      body {
+        margin: 0;
+        min-height: 100vh;
+        font-family: "Roboto", system-ui, sans-serif;
+        background: var(--stage);
+        color: var(--text);
+      }
+
+      button {
+        border: none;
+        background: none;
+        color: inherit;
+        font: inherit;
+        cursor: pointer;
+      }
+
+      .material-symbols-rounded {
+        font-variation-settings: "FILL" 0, "wght" 500, "GRAD" 0, "opsz" 24;
+      }
+
+      .workspace {
+        display: grid;
+        gap: 18px;
+        padding: 18px;
+      }
+
+      .topbar,
+      .panel {
+        backdrop-filter: blur(24px);
+        -webkit-backdrop-filter: blur(24px);
+        background: var(--panel);
+        border: 1px solid var(--panel-border);
+        box-shadow: var(--panel-shadow);
+      }
+
+      .topbar {
+        display: flex;
+        justify-content: space-between;
+        gap: 18px;
+        align-items: center;
+        padding: 14px 16px;
+        border-radius: 24px;
+      }
+
+      .brand {
+        display: flex;
+        align-items: center;
+        gap: 14px;
+      }
+
+      .brand-mark {
+        width: 44px;
+        height: 44px;
+        border-radius: 15px;
+        display: grid;
+        place-items: center;
+        background: linear-gradient(145deg, var(--accent), var(--accent-strong));
+        color: #fff;
+        font-family: "Inter", sans-serif;
+        font-size: 23px;
+        font-weight: 800;
+      }
+
+      .brand-title {
+        margin: 0;
+        font-family: "Inter", sans-serif;
+        font-size: 18px;
+        font-weight: 800;
+        letter-spacing: -0.03em;
+      }
+
+      .brand-subtitle {
+        margin: 3px 0 0;
+        color: var(--text-muted);
+        font-size: 13px;
+      }
+
+      .topbar-controls {
+        display: flex;
+        gap: 12px;
+        flex-wrap: wrap;
+        justify-content: flex-end;
+      }
+
+      .chip-group {
+        display: inline-flex;
+        flex-wrap: wrap;
+        gap: 6px;
+        padding: 5px;
+        border-radius: 999px;
+        background: var(--screen-bg-soft);
+        border: 1px solid var(--screen-border);
+      }
+
+      .chip-group button {
+        padding: 10px 14px;
+        border-radius: 999px;
+        color: var(--text-muted);
+        font-size: 13px;
+        font-weight: 700;
+        line-height: 1;
+      }
+
+      .chip-group button.active {
+        background: var(--screen-bg);
+        color: var(--text);
+        box-shadow: 0 10px 20px rgba(0, 0, 0, 0.08);
+      }
+
+      .layout {
+        display: grid;
+        grid-template-columns: 320px minmax(0, 1fr) 320px;
+        gap: 18px;
+      }
+
+      .panel {
+        border-radius: 28px;
+        padding: 18px;
+      }
+
+      .panel-title {
+        margin: 0;
+        font-family: "Inter", sans-serif;
+        font-size: 18px;
+        font-weight: 800;
+        letter-spacing: -0.03em;
+      }
+
+      .panel-copy {
+        margin: 4px 0 0;
+        color: var(--text-muted);
+        font-size: 13px;
+        line-height: 1.5;
+      }
+
+      .stack {
+        display: grid;
+        gap: 12px;
+        margin-top: 16px;
+      }
+
+      .decision,
+      .note,
+      .mini-card {
+        padding: 14px;
+        border-radius: 20px;
+        background: var(--screen-bg);
+        border: 1px solid var(--screen-border);
+      }
+
+      .decision h3,
+      .note h3,
+      .mini-card h3 {
+        margin: 0 0 6px;
+        font-size: 14px;
+        font-weight: 800;
+        letter-spacing: -0.02em;
+      }
+
+      .decision p,
+      .note p,
+      .mini-card p,
+      .note ul {
+        margin: 0;
+        color: var(--text-muted);
+        font-size: 12px;
+        line-height: 1.5;
+      }
+
+      .note {
+        display: none;
+      }
+
+      .note.active {
+        display: block;
+      }
+
+      .note ul {
+        padding-left: 16px;
+      }
+
+      .note li + li {
+        margin-top: 6px;
+      }
+
+      .center-panel {
+        display: grid;
+        gap: 18px;
+      }
+
+      .screen-toolbar {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+      }
+
+      .screen-chip {
+        padding: 10px 14px;
+        border-radius: 999px;
+        background: var(--screen-bg);
+        border: 1px solid var(--screen-border);
+        color: var(--text-muted);
+        font-size: 13px;
+        font-weight: 700;
+      }
+
+      .screen-chip.active {
+        background: var(--accent-soft);
+        border-color: rgba(34, 158, 217, 0.2);
+        color: var(--accent-strong);
+      }
+
+      .stage {
+        display: grid;
+        place-items: center;
+        min-height: 930px;
+        padding: 20px;
+        border-radius: 28px;
+        background:
+          radial-gradient(circle at top, rgba(255, 255, 255, 0.28), transparent 38%),
+          linear-gradient(180deg, rgba(255, 255, 255, 0.16), rgba(255, 255, 255, 0.04));
+      }
+
+      .phone {
+        position: relative;
+        width: 420px;
+        height: 880px;
+        padding: 12px;
+        border-radius: 38px;
+        background: var(--shell);
+        border: 1px solid var(--shell-edge);
+        box-shadow: 0 42px 90px rgba(0, 0, 0, 0.24);
+      }
+
+      .phone::before {
+        content: "";
+        position: absolute;
+        top: 12px;
+        left: 50%;
+        width: 108px;
+        height: 24px;
+        transform: translateX(-50%);
+        border-radius: 0 0 16px 16px;
+        background: rgba(0, 0, 0, 0.5);
+      }
+
+      .statusbar {
+        position: relative;
+        z-index: 1;
+        display: flex;
+        justify-content: space-between;
+        padding: 10px 14px 6px;
+        color: rgba(255, 255, 255, 0.88);
+        font-size: 12px;
+        font-weight: 700;
+      }
+
+      .screen-host {
+        position: relative;
+        z-index: 1;
+        height: calc(100% - 28px);
+        overflow: hidden;
+        border-radius: 28px;
+        background: var(--screen-bg);
+      }
+
+      .screen {
+        display: none;
+        height: 100%;
+      }
+
+      .screen.active {
+        display: block;
+      }
+
+      .phone-scroll {
+        height: 100%;
+        overflow: auto;
+        padding: 18px 16px 116px;
+        scrollbar-width: none;
+      }
+
+      .phone-scroll::-webkit-scrollbar {
+        display: none;
+      }
+
+      .eyebrow {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        padding: 7px 12px;
+        border-radius: 999px;
+        background: var(--accent-soft);
+        color: var(--accent-strong);
+        font-size: 12px;
+        font-weight: 800;
+      }
+
+      .hero-card {
+        padding: 22px;
+        border-radius: 24px;
+        background: var(--screen-bg-soft);
+        border: 1px solid var(--screen-border);
+      }
+
+      .hero-title {
+        margin: 18px 0 8px;
+        font-family: "Inter", sans-serif;
+        font-size: 34px;
+        font-weight: 800;
+        line-height: 1.02;
+        letter-spacing: -0.05em;
+      }
+
+      .hero-copy {
+        margin: 0;
+        color: var(--text-muted);
+        font-size: 14px;
+        line-height: 1.6;
+      }
+
+      .hero-badge {
+        width: 76px;
+        height: 76px;
+        margin-top: 18px;
+        border-radius: 50%;
+        display: grid;
+        place-items: center;
+        background: linear-gradient(145deg, var(--accent), var(--accent-strong));
+        color: #fff;
+        font-family: "Inter", sans-serif;
+        font-size: 28px;
+        font-weight: 900;
+      }
+
+      .section {
+        margin-top: 16px;
+      }
+
+      .section-label {
+        margin: 0 0 10px 4px;
+        color: var(--text-muted);
+        font-size: 12px;
+        font-weight: 700;
+        text-transform: uppercase;
+        letter-spacing: 0.08em;
+      }
+
+      .group-card,
+      .list-card,
+      .metric-row,
+      .storage-banner,
+      .otp-keypad {
+        border-radius: 24px;
+        background: var(--screen-bg-soft);
+        border: 1px solid var(--screen-border);
+      }
+
+      .group-card {
+        padding: 16px;
+      }
+
+      .field {
+        padding: 16px;
+        border-radius: 18px;
+        background: var(--screen-bg);
+        border: 1px solid var(--screen-border);
+      }
+
+      .field + .field {
+        margin-top: 10px;
+      }
+
+      .field-top {
+        display: flex;
+        justify-content: space-between;
+        gap: 12px;
+        align-items: center;
+      }
+
+      .field-name {
+        color: var(--text-faint);
+        font-size: 11px;
+        font-weight: 800;
+        text-transform: uppercase;
+        letter-spacing: 0.08em;
+      }
+
+      .field-value {
+        margin-top: 4px;
+        font-size: 16px;
+        font-weight: 700;
+        color: var(--text);
+      }
+
+      .button-primary,
+      .button-secondary,
+      .button-ghost {
+        min-height: 52px;
+        width: 100%;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 10px;
+        border-radius: 16px;
+        font-size: 15px;
+        font-weight: 800;
+      }
+
+      .button-primary {
+        background: linear-gradient(145deg, var(--accent), var(--accent-strong));
+        color: #fff;
+      }
+
+      .button-secondary {
+        background: var(--screen-bg);
+        border: 1px solid var(--screen-border);
+        color: var(--text);
+      }
+
+      .button-ghost {
+        background: transparent;
+        border: 1px solid var(--screen-border);
+        color: var(--text-muted);
+      }
+
+      .action-stack {
+        display: grid;
+        gap: 10px;
+        margin-top: 14px;
+      }
+
+      .helper-row {
+        display: flex;
+        justify-content: space-between;
+        gap: 12px;
+        align-items: center;
+        margin-top: 12px;
+        color: var(--text-muted);
+        font-size: 13px;
+      }
+
+      .tiny-chip-row {
+        display: flex;
+        gap: 8px;
+        flex-wrap: wrap;
+        margin-top: 12px;
+      }
+
+      .tiny-chip {
+        padding: 8px 12px;
+        border-radius: 999px;
+        background: var(--screen-bg);
+        border: 1px solid var(--screen-border);
+        color: var(--text-muted);
+        font-size: 12px;
+        font-weight: 700;
+      }
+
+      .appbar {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+      }
+
+      .appbar-left,
+      .appbar-right {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+      }
+
+      .circle-icon {
+        width: 42px;
+        height: 42px;
+        border-radius: 50%;
+        display: grid;
+        place-items: center;
+        background: var(--screen-bg-soft);
+        border: 1px solid var(--screen-border);
+        color: var(--text-muted);
+      }
+
+      .appbar-title {
+        margin: 0;
+        font-size: 22px;
+        font-weight: 700;
+      }
+
+      .appbar-subtitle {
+        margin: 2px 0 0;
+        color: var(--text-muted);
+        font-size: 13px;
+      }
+
+      .search-pill {
+        margin-top: 16px;
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        min-height: 48px;
+        padding: 0 16px;
+        border-radius: 24px;
+        background: var(--screen-bg-soft);
+        border: 1px solid var(--screen-border);
+        color: var(--text-faint);
+        font-size: 14px;
+        font-weight: 500;
+      }
+
+      .chip-row {
+        display: flex;
+        gap: 8px;
+        overflow: hidden;
+        margin-top: 14px;
+      }
+
+      .chip {
+        padding: 10px 14px;
+        border-radius: 999px;
+        background: var(--screen-bg-soft);
+        border: 1px solid var(--screen-border);
+        color: var(--text-muted);
+        font-size: 13px;
+        font-weight: 700;
+      }
+
+      .chip.active {
+        background: var(--accent-soft);
+        color: var(--accent-strong);
+        border-color: rgba(34, 158, 217, 0.18);
+      }
+
+      .list-card {
+        margin-top: 14px;
+        overflow: hidden;
+      }
+
+      .row {
+        display: flex;
+        align-items: center;
+        gap: 14px;
+        padding: 14px 16px;
+        border-bottom: 1px solid var(--screen-border);
+      }
+
+      .list-card .row:last-child {
+        border-bottom: none;
+      }
+
+      .avatar {
+        width: 54px;
+        height: 54px;
+        border-radius: 50%;
+        display: grid;
+        place-items: center;
+        background: linear-gradient(145deg, var(--accent), var(--accent-strong));
+        color: #fff;
+        font-weight: 800;
+        font-size: 17px;
+        flex: 0 0 auto;
+      }
+
+      .row-main {
+        flex: 1;
+        min-width: 0;
+      }
+
+      .row-top {
+        display: flex;
+        justify-content: space-between;
+        gap: 12px;
+        align-items: center;
+      }
+
+      .row-title {
+        font-size: 16px;
+        font-weight: 700;
+        color: var(--text);
+      }
+
+      .row-subtitle,
+      .row-time {
+        font-size: 13px;
+        color: var(--text-muted);
+      }
+
+      .row-time {
+        font-weight: 700;
+      }
+
+      .badge {
+        min-width: 24px;
+        padding: 5px 8px;
+        border-radius: 999px;
+        background: var(--accent);
+        color: #fff;
+        font-size: 11px;
+        font-weight: 800;
+        text-align: center;
+      }
+
+      .badge.green {
+        background: var(--accent-green);
+      }
+
+      .profile-card {
+        display: flex;
+        gap: 14px;
+        align-items: center;
+        padding: 16px;
+      }
+
+      .profile-avatar {
+        width: 76px;
+        height: 76px;
+        border-radius: 50%;
+        display: grid;
+        place-items: center;
+        background: linear-gradient(145deg, var(--accent), var(--accent-strong));
+        color: #fff;
+        font-size: 26px;
+        font-weight: 900;
+      }
+
+      .profile-name {
+        margin: 0;
+        font-size: 21px;
+        font-weight: 800;
+      }
+
+      .profile-meta {
+        margin: 4px 0 0;
+        color: var(--text-muted);
+        font-size: 13px;
+      }
+
+      .setting-icon {
+        width: 38px;
+        height: 38px;
+        border-radius: 12px;
+        display: grid;
+        place-items: center;
+        background: var(--accent-soft);
+        color: var(--accent-strong);
+        flex: 0 0 auto;
+      }
+
+      .setting-chevron {
+        color: var(--text-faint);
+      }
+
+      .note-bar {
+        margin-top: 14px;
+        padding: 12px 14px;
+        border-radius: 16px;
+        background: var(--accent-soft);
+        color: var(--accent-strong);
+        font-size: 13px;
+        font-weight: 700;
+      }
+
+      .metric-row {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 1px;
+        overflow: hidden;
+        margin-top: 16px;
+      }
+
+      .metric {
+        padding: 16px 14px;
+        background: var(--screen-bg);
+      }
+
+      .metric-label {
+        color: var(--text-faint);
+        font-size: 11px;
+        font-weight: 800;
+        text-transform: uppercase;
+        letter-spacing: 0.08em;
+      }
+
+      .metric-value {
+        margin-top: 8px;
+        font-size: 22px;
+        font-weight: 800;
+      }
+
+      .storage-banner {
+        display: flex;
+        justify-content: space-between;
+        gap: 12px;
+        align-items: center;
+        padding: 16px;
+        margin-top: 16px;
+      }
+
+      .storage-banner-title {
+        margin: 0;
+        font-size: 16px;
+        font-weight: 800;
+      }
+
+      .storage-banner-copy {
+        margin: 4px 0 0;
+        color: var(--text-muted);
+        font-size: 13px;
+      }
+
+      .upload-pill {
+        width: 56px;
+        height: 56px;
+        border-radius: 50%;
+        display: grid;
+        place-items: center;
+        background: linear-gradient(145deg, var(--accent), var(--accent-strong));
+        color: #fff;
+      }
+
+      .media-grid {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 6px;
+        margin-top: 12px;
+      }
+
+      .media {
+        aspect-ratio: 1 / 1;
+        border-radius: 16px;
+        overflow: hidden;
+        border: 1px solid rgba(255, 255, 255, 0.08);
+        background:
+          linear-gradient(180deg, transparent 44%, rgba(0, 0, 0, 0.52) 100%),
+          linear-gradient(145deg, var(--accent), var(--accent-strong));
+        position: relative;
+      }
+
+      .media.folder {
+        background:
+          linear-gradient(180deg, transparent 44%, rgba(0, 0, 0, 0.52) 100%),
+          linear-gradient(145deg, var(--accent-gold), var(--accent-strong));
+      }
+
+      .media-label {
+        position: absolute;
+        left: 10px;
+        right: 10px;
+        bottom: 10px;
+        color: #fff;
+        font-size: 12px;
+        font-weight: 800;
+      }
+
+      .divider-title {
+        margin: 18px 4px 8px;
+        color: var(--text-muted);
+        font-size: 12px;
+        font-weight: 800;
+        text-transform: uppercase;
+        letter-spacing: 0.08em;
+      }
+
+      .thread-head {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+      }
+
+      .thread-flow {
+        display: grid;
+        gap: 12px;
+        margin-top: 16px;
+      }
+
+      .thread-day {
+        justify-self: center;
+        padding: 7px 12px;
+        border-radius: 999px;
+        background: var(--screen-bg-soft);
+        border: 1px solid var(--screen-border);
+        color: var(--text-muted);
+        font-size: 11px;
+        font-weight: 700;
+      }
+
+      .bubble {
+        max-width: 82%;
+        padding: 12px 14px;
+        border-radius: 18px;
+        background: var(--screen-bg-soft);
+        border: 1px solid var(--screen-border);
+        color: var(--text);
+        font-size: 14px;
+        line-height: 1.45;
+      }
+
+      .bubble.out {
+        margin-left: auto;
+        background: rgba(34, 158, 217, 0.14);
+        border-color: rgba(34, 158, 217, 0.18);
+      }
+
+      .bubble-time {
+        margin-top: 8px;
+        text-align: right;
+        color: var(--text-faint);
+        font-size: 11px;
+        font-weight: 700;
+      }
+
+      .composer {
+        position: absolute;
+        left: 16px;
+        right: 16px;
+        bottom: 16px;
+        display: flex;
+        gap: 10px;
+        align-items: center;
+      }
+
+      .composer-bar {
+        flex: 1;
+        min-height: 52px;
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 0 16px;
+        border-radius: 20px;
+        background: var(--nav-bg);
+        border: 1px solid var(--screen-border);
+        box-shadow: var(--nav-shadow);
+        color: var(--text-faint);
+      }
+
+      .composer-send {
+        width: 52px;
+        height: 52px;
+        border-radius: 50%;
+        display: grid;
+        place-items: center;
+        background: linear-gradient(145deg, var(--accent), var(--accent-strong));
+        color: #fff;
+        box-shadow: 0 16px 28px rgba(34, 158, 217, 0.22);
+      }
+
+      .otp-boxes {
+        display: grid;
+        grid-template-columns: repeat(5, minmax(0, 1fr));
+        gap: 10px;
+      }
+
+      .otp-box {
+        min-height: 64px;
+        display: grid;
+        place-items: center;
+        border-radius: 18px;
+        background: var(--screen-bg);
+        border: 1px solid var(--screen-border);
+        font-size: 26px;
+        font-weight: 800;
+      }
+
+      .otp-box.done {
+        border-color: rgba(49, 185, 122, 0.34);
+        background: rgba(49, 185, 122, 0.1);
+        color: var(--accent-green);
+      }
+
+      .otp-keypad {
+        margin-top: 16px;
+        padding: 14px;
+      }
+
+      .keypad-grid {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 10px;
+      }
+
+      .key {
+        min-height: 54px;
+        display: grid;
+        place-items: center;
+        border-radius: 16px;
+        background: var(--screen-bg);
+        border: 1px solid var(--screen-border);
+        font-size: 18px;
+        font-weight: 700;
+      }
+
+      .bottom-nav {
+        position: absolute;
+        left: 18px;
+        right: 18px;
+        bottom: 14px;
+        display: flex;
+        gap: 6px;
+        padding: 6px;
+        border-radius: 999px;
+        background: var(--nav-bg);
+        border: 1px solid var(--screen-border);
+        box-shadow: var(--nav-shadow);
+      }
+
+      .nav-item {
+        flex: 1;
+        min-height: 52px;
+        display: grid;
+        place-items: center;
+        gap: 2px;
+        border-radius: 999px;
+        color: var(--text-faint);
+        font-size: 10px;
+        font-weight: 800;
+      }
+
+      .nav-item.active {
+        background: var(--accent-soft);
+        color: var(--accent-strong);
+      }
+
+      .nav-item .material-symbols-rounded {
+        font-size: 20px;
+      }
+
+      .right-links a {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        margin-top: 10px;
+        color: var(--accent-strong);
+        text-decoration: none;
+        font-size: 13px;
+        font-weight: 700;
+      }
+
+      .right-links a:hover {
+        text-decoration: underline;
+      }
+
+      @media (max-width: 1400px) {
+        .layout {
+          grid-template-columns: 1fr;
+        }
+      }
+
+      @media (max-width: 720px) {
+        .topbar {
+          flex-direction: column;
+          align-items: stretch;
+        }
+
+        .topbar-controls {
+          justify-content: flex-start;
+        }
+
+        .stage {
+          min-height: 720px;
+          padding: 12px;
+        }
+
+        .phone {
+          width: min(100%, 420px);
+          height: 860px;
+        }
+      }
+    </style>
+  </head>
+  <body data-theme="telegram-light" data-screen="auth-phone">
+    <div class="workspace">
+      <header class="topbar">
+        <div class="brand">
+          <div class="brand-mark">Z</div>
+          <div>
+            <h1 class="brand-title">Zenogram Android UI Visualization</h1>
+            <p class="brand-subtitle">
+              Android first. Telegram Android is the UI baseline. Storage is the custom extension.
+            </p>
+          </div>
+        </div>
+        <div class="topbar-controls">
+          <div class="chip-group">
+            <button class="theme-toggle active" data-theme-target="telegram-light">Telegram Light</button>
+            <button class="theme-toggle" data-theme-target="telegram-dark">Telegram Dark</button>
+            <button class="theme-toggle" data-theme-target="zenogram-vault">Zenogram Vault</button>
+          </div>
+        </div>
+      </header>
+
+      <div class="layout">
+        <aside class="panel">
+          <h2 class="panel-title">Locked Direction</h2>
+          <p class="panel-copy">
+            These points are fixed before more slice work continues.
+          </p>
+          <div class="stack">
+            <article class="decision">
+              <h3>Android First</h3>
+              <p>Only Android UI is being redesigned right now. Other platforms follow after Android is accepted.</p>
+            </article>
+            <article class="decision">
+              <h3>Telegram Baseline</h3>
+              <p>Auth, chats, search, settings, and wording should stay close to the current Telegram Android app.</p>
+            </article>
+            <article class="decision">
+              <h3>Storage Extension</h3>
+              <p>The vault remains custom, but it has to feel like Telegram plus storage, not a separate product.</p>
+            </article>
+            <article class="decision">
+              <h3>Rejected Pieces</h3>
+              <p>Current splash treatment, current logo treatment, current login flow, current OTP field, and current hard-coded country picker are all rejected.</p>
+            </article>
+            <article class="decision">
+              <h3>Copy Standard</h3>
+              <p>Descriptions must stay short, professional, and calm, similar to Telegram's product wording.</p>
+            </article>
+          </div>
+        </aside>
+
+        <main class="panel center-panel">
+          <div>
+            <h2 class="panel-title">Android Screens</h2>
+            <p class="panel-copy">
+              Every screen below is Android-only and organized around the Telegram-style baseline.
+            </p>
+          </div>
+
+          <div class="screen-toolbar">
+            <button class="screen-chip active" data-screen-target="auth-phone">Phone</button>
+            <button class="screen-chip" data-screen-target="auth-code">Code</button>
+            <button class="screen-chip" data-screen-target="auth-password">Password</button>
+            <button class="screen-chip" data-screen-target="chats">Chats</button>
+            <button class="screen-chip" data-screen-target="thread">Thread</button>
+            <button class="screen-chip" data-screen-target="search">Search</button>
+            <button class="screen-chip" data-screen-target="storage">Storage</button>
+            <button class="screen-chip" data-screen-target="folder">Folder</button>
+            <button class="screen-chip" data-screen-target="settings">Settings</button>
+            <button class="screen-chip" data-screen-target="preferences">Preferences</button>
+            <button class="screen-chip" data-screen-target="appearance">Appearance</button>
+            <button class="screen-chip" data-screen-target="calls">Calls</button>
+            <button class="screen-chip" data-screen-target="stories">Stories</button>
+            <button class="screen-chip" data-screen-target="business">Business</button>
+            <button class="screen-chip" data-screen-target="devices">Devices</button>
+          </div>
+
+          <div class="stage">
+            <div class="phone">
+              <div class="statusbar">
+                <span>9:41</span>
+                <span>5G · 100%</span>
+              </div>
+
+              <div class="screen-host">
+                <section class="screen active" data-screen="auth-phone">
+                  <div class="phone-scroll">
+                    <div class="hero-card">
+                      <div class="eyebrow">
+                        <span class="material-symbols-rounded">chat</span>
+                        Telegram-style auth baseline
+                      </div>
+                      <div class="hero-badge">Z</div>
+                      <h1 class="hero-title">Start Messaging</h1>
+                      <p class="hero-copy">
+                        Zenogram should open into a clean, Telegram-grade Android login flow. No rough mockup styling, no developer wording, no generic forms.
+                      </p>
+                    </div>
+
+                    <div class="section">
+                      <p class="section-label">Phone Number</p>
+                      <div class="group-card">
+                        <div class="field">
+                          <div class="field-top">
+                            <span class="field-name">Country or Region</span>
+                            <span class="material-symbols-rounded" style="color: var(--text-faint);">expand_more</span>
+                          </div>
+                          <div class="field-value">India</div>
+                        </div>
+                        <div class="field">
+                          <div class="field-top">
+                            <span class="field-name">Country Code</span>
+                            <span class="field-name">+91</span>
+                          </div>
+                          <div class="field-value">98765 43210</div>
+                        </div>
+                        <div class="action-stack">
+                          <button class="button-primary">
+                            Continue
+                            <span class="material-symbols-rounded">arrow_forward</span>
+                          </button>
+                          <button class="button-secondary">
+                            <span class="material-symbols-rounded">qr_code_2</span>
+                            Log In With QR Code
+                          </button>
+                        </div>
+                        <div class="helper-row">
+                          <span>Full searchable country picker required</span>
+                          <span>Telegram-style copy</span>
+                        </div>
+                        <div class="tiny-chip-row">
+                          <span class="tiny-chip">Multi-account aware</span>
+                          <span class="tiny-chip">Android first</span>
+                          <span class="tiny-chip">No hard-coded country list</span>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </section>
+
+                <section class="screen" data-screen="auth-code">
+                  <div class="phone-scroll">
+                    <div class="appbar">
+                      <div class="appbar-left">
+                        <div class="circle-icon"><span class="material-symbols-rounded">arrow_back</span></div>
+                      </div>
+                    </div>
+
+                    <div class="hero-card" style="margin-top: 10px;">
+                      <div class="eyebrow">
+                        <span class="material-symbols-rounded">password</span>
+                        Segmented OTP required
+                      </div>
+                      <h1 class="hero-title" style="font-size: 30px;">Enter Code</h1>
+                      <p class="hero-copy">
+                        Telegram-style segmented blocks. When the code is correct, the cells should resolve cleanly and positively instead of feeling like a plain text field.
+                      </p>
+                    </div>
+
+                    <div class="section">
+                      <p class="section-label">Verification</p>
+                      <div class="group-card">
+                        <div class="helper-row" style="margin-top: 0;">
+                          <span>Sent to +91 98765 43210</span>
+                          <span>Edit</span>
+                        </div>
+                        <div class="otp-boxes" style="margin-top: 14px;">
+                          <div class="otp-box done">4</div>
+                          <div class="otp-box done">7</div>
+                          <div class="otp-box done">1</div>
+                          <div class="otp-box done">8</div>
+                          <div class="otp-box done">2</div>
+                        </div>
+                        <div class="note-bar">
+                          Code accepted. Final Flutter implementation should use the same Telegram-style block pattern and success feedback.
+                        </div>
+                        <div class="helper-row">
+                          <span>Resend in 00:23</span>
+                          <span>Get code via Telegram</span>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div class="otp-keypad">
+                      <div class="keypad-grid">
+                        <div class="key">1</div>
+                        <div class="key">2</div>
+                        <div class="key">3</div>
+                        <div class="key">4</div>
+                        <div class="key">5</div>
+                        <div class="key">6</div>
+                        <div class="key">7</div>
+                        <div class="key">8</div>
+                        <div class="key">9</div>
+                        <div class="key">*</div>
+                        <div class="key">0</div>
+                        <div class="key"><span class="material-symbols-rounded">backspace</span></div>
+                      </div>
+                    </div>
+                  </div>
+                </section>
+
+                <section class="screen" data-screen="auth-password">
+                  <div class="phone-scroll">
+                    <div class="appbar">
+                      <div class="appbar-left">
+                        <div class="circle-icon"><span class="material-symbols-rounded">arrow_back</span></div>
+                      </div>
+                    </div>
+
+                    <div class="hero-card" style="margin-top: 10px;">
+                      <div class="eyebrow">
+                        <span class="material-symbols-rounded">lock</span>
+                        Telegram-style password step
+                      </div>
+                      <h1 class="hero-title" style="font-size: 30px;">Two-Step Verification</h1>
+                      <p class="hero-copy">
+                        Same Android hierarchy as Telegram: one clear title, one clear secure field, one primary action, and calm recovery wording.
+                      </p>
+                    </div>
+
+                    <div class="section">
+                      <p class="section-label">Password</p>
+                      <div class="group-card">
+                        <div class="field">
+                          <div class="field-top">
+                            <span class="field-name">Telegram Password</span>
+                            <span class="material-symbols-rounded" style="color: var(--text-faint);">visibility_off</span>
+                          </div>
+                          <div class="field-value">••••••••••••</div>
+                        </div>
+                        <div class="action-stack">
+                          <button class="button-primary">Sign In</button>
+                          <button class="button-ghost">Forgot Password?</button>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </section>
+
+                <section class="screen" data-screen="chats">
+                  <div class="phone-scroll">
+                    <div class="appbar">
+                      <div class="appbar-left">
+                        <div class="circle-icon"><span class="material-symbols-rounded">menu</span></div>
+                        <div>
+                          <h1 class="appbar-title">Zenogram</h1>
+                          <p class="appbar-subtitle">Chats</p>
+                        </div>
+                      </div>
+                      <div class="appbar-right">
+                        <div class="circle-icon"><span class="material-symbols-rounded">edit_square</span></div>
+                      </div>
+                    </div>
+
+                    <div class="search-pill">
+                      <span class="material-symbols-rounded">search</span>
+                      Search
+                    </div>
+
+                    <div class="chip-row">
+                      <div class="chip active">All</div>
+                      <div class="chip">Unread</div>
+                      <div class="chip">Groups</div>
+                      <div class="chip">Channels</div>
+                      <div class="chip">Saved</div>
+                    </div>
+
+                    <div class="list-card">
+                      <div class="row">
+                        <div class="avatar">ZG</div>
+                        <div class="row-main">
+                          <div class="row-top">
+                            <div class="row-title">Saved Messages</div>
+                            <div class="row-time">9:41</div>
+                          </div>
+                          <div class="row-top" style="margin-top: 5px;">
+                            <div class="row-subtitle">3 uploads completed · vault manifest updated</div>
+                            <div class="badge">3</div>
+                          </div>
+                        </div>
+                      </div>
+                      <div class="row">
+                        <div class="avatar" style="background: linear-gradient(145deg, #ff9a58, #f36f63);">AR</div>
+                        <div class="row-main">
+                          <div class="row-top">
+                            <div class="row-title">Arian</div>
+                            <div class="row-time">8:58</div>
+                          </div>
+                          <div class="row-top" style="margin-top: 5px;">
+                            <div class="row-subtitle">Call when the Android auth redesign is approved.</div>
+                            <div class="badge green">1</div>
+                          </div>
+                        </div>
+                      </div>
+                      <div class="row">
+                        <div class="avatar" style="background: linear-gradient(145deg, #7ccbb2, #229ed9);">DG</div>
+                        <div class="row-main">
+                          <div class="row-top">
+                            <div class="row-title">Design Group</div>
+                            <div class="row-time">Yesterday</div>
+                          </div>
+                          <div class="row-top" style="margin-top: 5px;">
+                            <div class="row-subtitle">Pinned: Telegram-faithful Android UI only.</div>
+                            <span class="material-symbols-rounded" style="color: var(--text-faint); font-size: 16px;">push_pin</span>
+                          </div>
+                        </div>
+                      </div>
+                      <div class="row">
+                        <div class="avatar" style="background: linear-gradient(145deg, #6abcf0, #7ccbb2);">CH</div>
+                        <div class="row-main">
+                          <div class="row-top">
+                            <div class="row-title">Channels</div>
+                            <div class="row-time">Mon</div>
+                          </div>
+                          <div class="row-top" style="margin-top: 5px;">
+                            <div class="row-subtitle">Updates, stories, and product notes.</div>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  <nav class="bottom-nav">
+                    <div class="nav-item"><span class="material-symbols-rounded">settings</span>Settings</div>
+                    <div class="nav-item active"><span class="material-symbols-rounded">chat</span>Chats</div>
+                    <div class="nav-item"><span class="material-symbols-rounded">search</span>Search</div>
+                    <div class="nav-item"><span class="material-symbols-rounded">folder</span>Storage</div>
+                  </nav>
+                </section>
+
+                <section class="screen" data-screen="thread">
+                  <div class="phone-scroll" style="padding-bottom: 146px;">
+                    <div class="appbar">
+                      <div class="thread-head">
+                        <div class="circle-icon"><span class="material-symbols-rounded">arrow_back</span></div>
+                        <div class="avatar" style="width: 46px; height: 46px; font-size: 15px;">ZG</div>
+                        <div>
+                          <h1 class="appbar-title" style="font-size: 19px;">Saved Messages</h1>
+                          <p class="appbar-subtitle">Zenogram vault linked</p>
+                        </div>
+                      </div>
+                      <div class="circle-icon"><span class="material-symbols-rounded">more_vert</span></div>
+                    </div>
+
+                    <div class="note-bar">
+                      Pinned: the storage tab has to inherit Telegram Android spacing and hierarchy.
+                    </div>
+
+                    <div class="thread-flow">
+                      <div class="thread-day">Today</div>
+                      <div class="bubble">
+                        The Android auth flow needs to be rebuilt before we continue later slices.
+                        <div class="bubble-time">9:02</div>
+                      </div>
+                      <div class="bubble out">
+                        Yes. Phone number, code boxes, password, chats, settings, search, and storage all need the Telegram Android baseline.
+                        <div class="bubble-time">9:05</div>
+                      </div>
+                      <div class="bubble">
+                        And no more rough placeholder code fields like the old one.
+                        <div class="bubble-time">9:08</div>
+                      </div>
+                      <div class="bubble out">
+                        Logged. Segmented blocks, searchable country picker, and cleaner copy only.
+                        <div class="bubble-time">9:10</div>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div class="composer">
+                    <div class="composer-bar">
+                      <span class="material-symbols-rounded">emoji_emotions</span>
+                      Message
+                      <span class="material-symbols-rounded" style="margin-left: auto;">attach_file</span>
+                    </div>
+                    <div class="composer-send"><span class="material-symbols-rounded">send</span></div>
+                  </div>
+                </section>
+
+                <section class="screen" data-screen="search">
+                  <div class="phone-scroll">
+                    <div class="appbar">
+                      <div class="appbar-left">
+                        <div>
+                          <h1 class="appbar-title">Search</h1>
+                          <p class="appbar-subtitle">Telegram-style result grouping</p>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div class="search-pill">
+                      <span class="material-symbols-rounded">search</span>
+                      zenogram preferences
+                      <span class="material-symbols-rounded" style="margin-left: auto;">close</span>
+                    </div>
+
+                    <div class="chip-row">
+                      <div class="chip active">All</div>
+                      <div class="chip">Chats</div>
+                      <div class="chip">Messages</div>
+                      <div class="chip">Media</div>
+                    </div>
+
+                    <div class="divider-title">Chats</div>
+                    <div class="list-card">
+                      <div class="row">
+                        <div class="avatar">ZG</div>
+                        <div class="row-main">
+                          <div class="row-title">Zenogram Updates</div>
+                          <div class="row-subtitle">Theme direction, auth redesign, storage surfaces</div>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div class="divider-title">Messages</div>
+                    <div class="list-card">
+                      <div class="row">
+                        <div class="setting-icon"><span class="material-symbols-rounded">tune</span></div>
+                        <div class="row-main">
+                          <div class="row-title">Zenogram Preferences</div>
+                          <div class="row-subtitle">Appearance should become a focused subpage with Telegram-grade rows and short descriptions.</div>
+                        </div>
+                      </div>
+                      <div class="row">
+                        <div class="setting-icon"><span class="material-symbols-rounded">folder</span></div>
+                        <div class="row-main">
+                          <div class="row-title">Storage Vault</div>
+                          <div class="row-subtitle">Media grid on top, files below, folders first-class.</div>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  <nav class="bottom-nav">
+                    <div class="nav-item"><span class="material-symbols-rounded">settings</span>Settings</div>
+                    <div class="nav-item"><span class="material-symbols-rounded">chat</span>Chats</div>
+                    <div class="nav-item active"><span class="material-symbols-rounded">search</span>Search</div>
+                    <div class="nav-item"><span class="material-symbols-rounded">folder</span>Storage</div>
+                  </nav>
+                </section>
+
+                <section class="screen" data-screen="storage">
+                  <div class="phone-scroll">
+                    <div class="appbar">
+                      <div class="appbar-left">
+                        <div>
+                          <h1 class="appbar-title">Storage</h1>
+                          <p class="appbar-subtitle">Telegram baseline plus Zenogram vault</p>
+                        </div>
+                      </div>
+                      <div class="appbar-right">
+                        <div class="circle-icon"><span class="material-symbols-rounded">more_horiz</span></div>
+                      </div>
+                    </div>
+
+                    <div class="metric-row">
+                      <div class="metric">
+                        <div class="metric-label">Used</div>
+                        <div class="metric-value">1.8 TB</div>
+                      </div>
+                      <div class="metric">
+                        <div class="metric-label">Queue</div>
+                        <div class="metric-value">3 Jobs</div>
+                      </div>
+                      <div class="metric">
+                        <div class="metric-label">Mode</div>
+                        <div class="metric-value">Balanced</div>
+                      </div>
+                    </div>
+
+                    <div class="storage-banner">
+                      <div>
+                        <h3 class="storage-banner-title">Upload To Saved Messages</h3>
+                        <p class="storage-banner-copy">Android-first vault UI, but still visually native to Telegram.</p>
+                      </div>
+                      <div class="upload-pill"><span class="material-symbols-rounded">upload</span></div>
+                    </div>
+
+                    <div class="chip-row">
+                      <div class="chip active">All</div>
+                      <div class="chip">Media</div>
+                      <div class="chip">Files</div>
+                      <div class="chip">Folders</div>
+                    </div>
+
+                    <div class="divider-title">Today · Media</div>
+                    <div class="media-grid">
+                      <div class="media"><div class="media-label">Bridge.mp4</div></div>
+                      <div class="media"><div class="media-label">Receipt.jpg</div></div>
+                      <div class="media folder"><div class="media-label">Design Vault</div></div>
+                      <div class="media"><div class="media-label">Wireframes.png</div></div>
+                      <div class="media"><div class="media-label">Tokyo.mov</div></div>
+                      <div class="media folder"><div class="media-label">Japan 2026</div></div>
+                    </div>
+
+                    <div class="divider-title">Today · Files</div>
+                    <div class="list-card">
+                      <div class="row">
+                        <div class="setting-icon"><span class="material-symbols-rounded">description</span></div>
+                        <div class="row-main">
+                          <div class="row-title">build-contract.pdf</div>
+                          <div class="row-subtitle">12.4 MB · saved locally</div>
+                        </div>
+                        <span class="material-symbols-rounded setting-chevron">download</span>
+                      </div>
+                      <div class="row">
+                        <div class="setting-icon"><span class="material-symbols-rounded">archive</span></div>
+                        <div class="row-main">
+                          <div class="row-title">winter-renders.tar</div>
+                          <div class="row-subtitle">68.2 GB · chunked</div>
+                        </div>
+                        <span class="material-symbols-rounded setting-chevron">chevron_right</span>
+                      </div>
+                    </div>
+                  </div>
+
+                  <nav class="bottom-nav">
+                    <div class="nav-item"><span class="material-symbols-rounded">settings</span>Settings</div>
+                    <div class="nav-item"><span class="material-symbols-rounded">chat</span>Chats</div>
+                    <div class="nav-item"><span class="material-symbols-rounded">search</span>Search</div>
+                    <div class="nav-item active"><span class="material-symbols-rounded">folder</span>Storage</div>
+                  </nav>
+                </section>
+
+                <section class="screen" data-screen="folder">
+                  <div class="phone-scroll">
+                    <div class="appbar">
+                      <div class="thread-head">
+                        <div class="circle-icon"><span class="material-symbols-rounded">arrow_back</span></div>
+                        <div>
+                          <h1 class="appbar-title" style="font-size: 20px;">Japan 2026</h1>
+                          <p class="appbar-subtitle">Saved Messages / Travel / Japan 2026</p>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div class="media-grid" style="margin-top: 16px;">
+                      <div class="media folder"><div class="media-label">Kyoto</div></div>
+                      <div class="media folder"><div class="media-label">Osaka</div></div>
+                      <div class="media"><div class="media-label">Shibuya.mp4</div></div>
+                    </div>
+
+                    <div class="list-card">
+                      <div class="row">
+                        <div class="setting-icon"><span class="material-symbols-rounded">description</span></div>
+                        <div class="row-main">
+                          <div class="row-title">travel-plan.pdf</div>
+                          <div class="row-subtitle">4.3 MB · synced</div>
+                        </div>
+                        <span class="material-symbols-rounded setting-chevron">download</span>
+                      </div>
+                      <div class="row">
+                        <div class="setting-icon"><span class="material-symbols-rounded">image</span></div>
+                        <div class="row-main">
+                          <div class="row-title">cover-shot.heic</div>
+                          <div class="row-subtitle">12 MB · preview ready</div>
+                        </div>
+                        <span class="material-symbols-rounded setting-chevron">chevron_right</span>
+                      </div>
+                    </div>
+                  </div>
+                </section>
+
+                <section class="screen" data-screen="settings">
+                  <div class="phone-scroll">
+                    <div class="appbar">
+                      <div class="appbar-left">
+                        <div>
+                          <h1 class="appbar-title">Settings</h1>
+                          <p class="appbar-subtitle">Telegram-style density and wording</p>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div class="list-card">
+                      <div class="profile-card">
+                        <div class="profile-avatar">ZG</div>
+                        <div>
+                          <h2 class="profile-name">Harsh Gupta</h2>
+                          <p class="profile-meta">+91 98765 43210 · Premium</p>
+                          <div class="tiny-chip-row">
+                            <span class="tiny-chip">2 accounts</span>
+                            <span class="tiny-chip">Vault linked</span>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div class="divider-title">Zenogram</div>
+                    <div class="list-card">
+                      <div class="row">
+                        <div class="setting-icon"><span class="material-symbols-rounded">tune</span></div>
+                        <div class="row-main">
+                          <div class="row-title">Zenogram Preferences</div>
+                          <div class="row-subtitle">Appearance, storage, performance, battery</div>
+                        </div>
+                        <span class="material-symbols-rounded setting-chevron">chevron_right</span>
+                      </div>
+                      <div class="row">
+                        <div class="setting-icon"><span class="material-symbols-rounded">palette</span></div>
+                        <div class="row-main">
+                          <div class="row-title">Appearance</div>
+                          <div class="row-subtitle">Themes, icons, blur, motion</div>
+                        </div>
+                        <span class="material-symbols-rounded setting-chevron">chevron_right</span>
+                      </div>
+                    </div>
+
+                    <div class="divider-title">Telegram Surfaces</div>
+                    <div class="list-card">
+                      <div class="row">
+                        <div class="setting-icon"><span class="material-symbols-rounded">devices</span></div>
+                        <div class="row-main">
+                          <div class="row-title">Linked Devices</div>
+                          <div class="row-subtitle">Active sessions and websites</div>
+                        </div>
+                        <span class="material-symbols-rounded setting-chevron">chevron_right</span>
+                      </div>
+                      <div class="row">
+                        <div class="setting-icon"><span class="material-symbols-rounded">call</span></div>
+                        <div class="row-main">
+                          <div class="row-title">Calls and Streams</div>
+                          <div class="row-subtitle">Voice, video, group stream controls</div>
+                        </div>
+                        <span class="material-symbols-rounded setting-chevron">chevron_right</span>
+                      </div>
+                      <div class="row">
+                        <div class="setting-icon"><span class="material-symbols-rounded">auto_stories</span></div>
+                        <div class="row-main">
+                          <div class="row-title">Stories</div>
+                          <div class="row-subtitle">Viewer, downloads, story actions</div>
+                        </div>
+                        <span class="material-symbols-rounded setting-chevron">chevron_right</span>
+                      </div>
+                      <div class="row">
+                        <div class="setting-icon"><span class="material-symbols-rounded">business_center</span></div>
+                        <div class="row-main">
+                          <div class="row-title">Business</div>
+                          <div class="row-subtitle">Chat links, bots, account features</div>
+                        </div>
+                        <span class="material-symbols-rounded setting-chevron">chevron_right</span>
+                      </div>
+                    </div>
+                  </div>
+
+                  <nav class="bottom-nav">
+                    <div class="nav-item active"><span class="material-symbols-rounded">settings</span>Settings</div>
+                    <div class="nav-item"><span class="material-symbols-rounded">chat</span>Chats</div>
+                    <div class="nav-item"><span class="material-symbols-rounded">search</span>Search</div>
+                    <div class="nav-item"><span class="material-symbols-rounded">folder</span>Storage</div>
+                  </nav>
+                </section>
+
+                <section class="screen" data-screen="preferences">
+                  <div class="phone-scroll">
+                    <div class="appbar">
+                      <div class="thread-head">
+                        <div class="circle-icon"><span class="material-symbols-rounded">arrow_back</span></div>
+                        <div>
+                          <h1 class="appbar-title" style="font-size: 20px;">Zenogram Preferences</h1>
+                          <p class="appbar-subtitle">One custom hub, not scattered rows</p>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div class="list-card" style="margin-top: 16px;">
+                      <div class="row">
+                        <div class="setting-icon"><span class="material-symbols-rounded">palette</span></div>
+                        <div class="row-main"><div class="row-title">Appearance</div><div class="row-subtitle">Themes, icons, blur, motion</div></div>
+                        <span class="material-symbols-rounded setting-chevron">chevron_right</span>
+                      </div>
+                      <div class="row">
+                        <div class="setting-icon"><span class="material-symbols-rounded">chat</span></div>
+                        <div class="row-main"><div class="row-title">Chats</div><div class="row-subtitle">Folders, archive behavior, density</div></div>
+                        <span class="material-symbols-rounded setting-chevron">chevron_right</span>
+                      </div>
+                      <div class="row">
+                        <div class="setting-icon"><span class="material-symbols-rounded">mark_chat_unread</span></div>
+                        <div class="row-main"><div class="row-title">Messages</div><div class="row-subtitle">Reply gestures, drafts, media save rules</div></div>
+                        <span class="material-symbols-rounded setting-chevron">chevron_right</span>
+                      </div>
+                      <div class="row">
+                        <div class="setting-icon"><span class="material-symbols-rounded">folder</span></div>
+                        <div class="row-main"><div class="row-title">Storage Vault</div><div class="row-subtitle">Grid density, folder upload, restore targets</div></div>
+                        <span class="material-symbols-rounded setting-chevron">chevron_right</span>
+                      </div>
+                      <div class="row">
+                        <div class="setting-icon"><span class="material-symbols-rounded">swap_horiz</span></div>
+                        <div class="row-main"><div class="row-title">Transfers</div><div class="row-subtitle">Balanced, Turbo, queue behavior</div></div>
+                        <span class="material-symbols-rounded setting-chevron">chevron_right</span>
+                      </div>
+                      <div class="row">
+                        <div class="setting-icon"><span class="material-symbols-rounded">battery_charging_full</span></div>
+                        <div class="row-main"><div class="row-title">Performance and Battery</div><div class="row-subtitle">Battery optimization and thermal fallback</div></div>
+                        <span class="material-symbols-rounded setting-chevron">chevron_right</span>
+                      </div>
+                    </div>
+                  </div>
+                </section>
+
+                <section class="screen" data-screen="appearance">
+                  <div class="phone-scroll">
+                    <div class="appbar">
+                      <div class="thread-head">
+                        <div class="circle-icon"><span class="material-symbols-rounded">arrow_back</span></div>
+                        <div>
+                          <h1 class="appbar-title" style="font-size: 20px;">Appearance</h1>
+                          <p class="appbar-subtitle">Telegram baseline with controlled Zenogram refinements</p>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div class="list-card" style="margin-top: 16px;">
+                      <div class="row">
+                        <div class="setting-icon"><span class="material-symbols-rounded">dark_mode</span></div>
+                        <div class="row-main"><div class="row-title">Mode</div><div class="row-subtitle">System, light, dark</div></div>
+                        <div class="badge">Dark</div>
+                      </div>
+                      <div class="row">
+                        <div class="setting-icon"><span class="material-symbols-rounded">style</span></div>
+                        <div class="row-main"><div class="row-title">Theme Preset</div><div class="row-subtitle">Telegram light, Telegram dark, Zenogram vault</div></div>
+                        <span class="material-symbols-rounded setting-chevron">chevron_right</span>
+                      </div>
+                      <div class="row">
+                        <div class="setting-icon"><span class="material-symbols-rounded">apps</span></div>
+                        <div class="row-main"><div class="row-title">Icon Set</div><div class="row-subtitle">Default, mono, contrast</div></div>
+                        <span class="material-symbols-rounded setting-chevron">chevron_right</span>
+                      </div>
+                      <div class="row">
+                        <div class="setting-icon"><span class="material-symbols-rounded">animation</span></div>
+                        <div class="row-main"><div class="row-title">Motion</div><div class="row-subtitle">Full, reduced, or battery-aware</div></div>
+                        <div class="badge green">Full</div>
+                      </div>
+                    </div>
+                  </div>
+                </section>
+
+                <section class="screen" data-screen="calls">
+                  <div class="phone-scroll">
+                    <div class="appbar">
+                      <div class="appbar-left">
+                        <div>
+                          <h1 class="appbar-title">Calls</h1>
+                          <p class="appbar-subtitle">Direct calls, video calls, live streams</p>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div class="metric-row">
+                      <div class="metric">
+                        <div class="metric-label">Direct Calls</div>
+                        <div class="metric-value" style="font-size: 18px;">Gated</div>
+                      </div>
+                      <div class="metric">
+                        <div class="metric-label">Streams</div>
+                        <div class="metric-value" style="font-size: 18px;">Live</div>
+                      </div>
+                      <div class="metric">
+                        <div class="metric-label">Turbo</div>
+                        <div class="metric-value" style="font-size: 18px;">Off</div>
+                      </div>
+                    </div>
+
+                    <div class="list-card">
+                      <div class="row">
+                        <div class="setting-icon"><span class="material-symbols-rounded">live_tv</span></div>
+                        <div class="row-main"><div class="row-title">Video Chat Rooms</div><div class="row-subtitle">Create and manage live sessions</div></div>
+                        <span class="material-symbols-rounded setting-chevron">chevron_right</span>
+                      </div>
+                      <div class="row">
+                        <div class="setting-icon"><span class="material-symbols-rounded">speed</span></div>
+                        <div class="row-main"><div class="row-title">Turbo Data</div><div class="row-subtitle">Optional speed boost where supported</div></div>
+                        <div class="badge">Off</div>
+                      </div>
+                      <div class="row">
+                        <div class="setting-icon"><span class="material-symbols-rounded">battery_5_bar</span></div>
+                        <div class="row-main"><div class="row-title">Battery Guard</div><div class="row-subtitle">Downgrade under heat or battery pressure</div></div>
+                        <div class="badge green">On</div>
+                      </div>
+                    </div>
+                  </div>
+                </section>
+
+                <section class="screen" data-screen="stories">
+                  <div class="phone-scroll">
+                    <div class="appbar">
+                      <div class="appbar-left">
+                        <div>
+                          <h1 class="appbar-title">Stories</h1>
+                          <p class="appbar-subtitle">Telegram-style story viewer and actions</p>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div class="hero-card" style="background: linear-gradient(180deg, rgba(0,0,0,0.26), rgba(0,0,0,0.56)), linear-gradient(145deg, var(--accent-gold), var(--accent)); color: #fff;">
+                      <div class="helper-row" style="margin-top: 0; color: rgba(255,255,255,0.84);">
+                        <span>Zenogram Story</span>
+                        <span>1 / 7</span>
+                      </div>
+                      <h1 class="hero-title" style="color: #fff; margin-top: 26px;">Tokyo at midnight.</h1>
+                      <p class="hero-copy" style="color: rgba(255,255,255,0.82);">
+                        The story viewer stays close to Telegram, while allowing direct save-to-vault actions where appropriate.
+                      </p>
+                    </div>
+
+                    <div class="list-card">
+                      <div class="row">
+                        <div class="setting-icon"><span class="material-symbols-rounded">download</span></div>
+                        <div class="row-main"><div class="row-title">Save To Vault</div><div class="row-subtitle">Download viewed story media into storage</div></div>
+                        <span class="material-symbols-rounded setting-chevron">chevron_right</span>
+                      </div>
+                      <div class="row">
+                        <div class="setting-icon"><span class="material-symbols-rounded">visibility</span></div>
+                        <div class="row-main"><div class="row-title">Story Privacy</div><div class="row-subtitle">Viewer logic and close-friends style controls</div></div>
+                        <span class="material-symbols-rounded setting-chevron">chevron_right</span>
+                      </div>
+                    </div>
+                  </div>
+                </section>
+
+                <section class="screen" data-screen="business">
+                  <div class="phone-scroll">
+                    <div class="appbar">
+                      <div class="appbar-left">
+                        <div>
+                          <h1 class="appbar-title">Business</h1>
+                          <p class="appbar-subtitle">Chat links, bots, account tools</p>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div class="metric-row">
+                      <div class="metric">
+                        <div class="metric-label">Links</div>
+                        <div class="metric-value">4</div>
+                      </div>
+                      <div class="metric">
+                        <div class="metric-label">Bot</div>
+                        <div class="metric-value">@zenobot</div>
+                      </div>
+                      <div class="metric">
+                        <div class="metric-label">Hours</div>
+                        <div class="metric-value">Set</div>
+                      </div>
+                    </div>
+
+                    <div class="list-card">
+                      <div class="row">
+                        <div class="setting-icon"><span class="material-symbols-rounded">link</span></div>
+                        <div class="row-main"><div class="row-title">Business Chat Links</div><div class="row-subtitle">Create, copy, revoke</div></div>
+                        <span class="material-symbols-rounded setting-chevron">chevron_right</span>
+                      </div>
+                      <div class="row">
+                        <div class="setting-icon"><span class="material-symbols-rounded">schedule</span></div>
+                        <div class="row-main"><div class="row-title">Working Hours</div><div class="row-subtitle">Visible profile schedule and reply windows</div></div>
+                        <span class="material-symbols-rounded setting-chevron">chevron_right</span>
+                      </div>
+                      <div class="row">
+                        <div class="setting-icon"><span class="material-symbols-rounded">smart_toy</span></div>
+                        <div class="row-main"><div class="row-title">Connected Bot</div><div class="row-subtitle">Action routing and visibility</div></div>
+                        <span class="material-symbols-rounded setting-chevron">chevron_right</span>
+                      </div>
+                    </div>
+                  </div>
+                </section>
+
+                <section class="screen" data-screen="devices">
+                  <div class="phone-scroll">
+                    <div class="appbar">
+                      <div class="appbar-left">
+                        <div>
+                          <h1 class="appbar-title">Linked Devices</h1>
+                          <p class="appbar-subtitle">Telegram-style session control</p>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div class="list-card" style="margin-top: 16px;">
+                      <div class="row">
+                        <div class="setting-icon"><span class="material-symbols-rounded">computer</span></div>
+                        <div class="row-main">
+                          <div class="row-title">Windows Desktop</div>
+                          <div class="row-subtitle">Kolkata · Active now</div>
+                        </div>
+                        <div class="badge green">Current</div>
+                      </div>
+                      <div class="row">
+                        <div class="setting-icon"><span class="material-symbols-rounded">tablet_mac</span></div>
+                        <div class="row-main">
+                          <div class="row-title">iPad Pro</div>
+                          <div class="row-subtitle">Last active 14m ago</div>
+                        </div>
+                        <span class="material-symbols-rounded" style="color: var(--accent-red);">logout</span>
+                      </div>
+                      <div class="row">
+                        <div class="setting-icon"><span class="material-symbols-rounded">language</span></div>
+                        <div class="row-main">
+                          <div class="row-title">Connected Websites</div>
+                          <div class="row-subtitle">4 sites with active Telegram authorization</div>
+                        </div>
+                        <span class="material-symbols-rounded setting-chevron">chevron_right</span>
+                      </div>
+                    </div>
+                  </div>
+                </section>
+              </div>
+            </div>
+          </div>
+        </main>
+
+        <aside class="panel">
+          <h2 class="panel-title">Screen Notes</h2>
+          <p class="panel-copy">
+            Each note explains what the Flutter rewrite should now target.
+          </p>
+
+          <div class="stack">
+            <article class="note active" data-note="auth-phone">
+              <h3>Phone Login</h3>
+              <ul>
+                <li>Keep the Telegram Android structure and tone.</li>
+                <li>Replace the old tiny country list with a full searchable dataset.</li>
+                <li>Native launch only. No custom splash animation.</li>
+              </ul>
+            </article>
+
+            <article class="note" data-note="auth-code">
+              <h3>Code Entry</h3>
+              <ul>
+                <li>Use segmented OTP blocks, not one plain input.</li>
+                <li>Show cleaner success feedback when the code resolves correctly.</li>
+                <li>The old `12345` placeholder pattern is rejected.</li>
+              </ul>
+            </article>
+
+            <article class="note" data-note="auth-password">
+              <h3>Password Step</h3>
+              <ul>
+                <li>Match Telegram Android hierarchy and calm wording.</li>
+                <li>One secure field, one primary action, one recovery path.</li>
+              </ul>
+            </article>
+
+            <article class="note" data-note="chats">
+              <h3>Chats</h3>
+              <ul>
+                <li>List density, avatars, labels, badges, and search pill should feel close to Telegram Android.</li>
+                <li>The custom four-tab shell should still inherit Telegram styling.</li>
+              </ul>
+            </article>
+
+            <article class="note" data-note="thread">
+              <h3>Thread</h3>
+              <ul>
+                <li>Saved Messages and normal chats should share the same main thread language.</li>
+                <li>Only storage-related actions should extend the baseline.</li>
+              </ul>
+            </article>
+
+            <article class="note" data-note="search">
+              <h3>Search</h3>
+              <ul>
+                <li>Search should keep Telegram-style grouping and short result rows.</li>
+                <li>No dead buttons or filler descriptions.</li>
+              </ul>
+            </article>
+
+            <article class="note" data-note="storage">
+              <h3>Storage</h3>
+              <ul>
+                <li>Storage is the main custom tab.</li>
+                <li>The grid and file list should still look like they belong to Telegram Android.</li>
+                <li>Date grouping remains mandatory.</li>
+              </ul>
+            </article>
+
+            <article class="note" data-note="folder">
+              <h3>Folder View</h3>
+              <ul>
+                <li>Nested folders are a first-class storage requirement.</li>
+                <li>Folder browsing should not change the core visual language.</li>
+              </ul>
+            </article>
+
+            <article class="note" data-note="settings">
+              <h3>Settings</h3>
+              <ul>
+                <li>Rows and descriptions should feel close to Telegram Android settings.</li>
+                <li>Zenogram Preferences remains the hub for custom behavior.</li>
+              </ul>
+            </article>
+
+            <article class="note" data-note="preferences">
+              <h3>Preferences</h3>
+              <ul>
+                <li>All custom options live here instead of being mixed randomly into Telegram settings.</li>
+                <li>Later Flutter work must wire these to real behavior.</li>
+              </ul>
+            </article>
+
+            <article class="note" data-note="appearance">
+              <h3>Appearance</h3>
+              <ul>
+                <li>Default baseline is Telegram light or dark.</li>
+                <li>Zenogram vault styling is an extension, not a totally new product language.</li>
+              </ul>
+            </article>
+
+            <article class="note" data-note="calls">
+              <h3>Calls</h3>
+              <ul>
+                <li>Show the real scope, but do not fake unsupported direct call media behavior.</li>
+              </ul>
+            </article>
+
+            <article class="note" data-note="stories">
+              <h3>Stories</h3>
+              <ul>
+                <li>Stories should stay visually aligned with Telegram Android.</li>
+                <li>Vault-related actions can extend the viewer carefully.</li>
+              </ul>
+            </article>
+
+            <article class="note" data-note="business">
+              <h3>Business</h3>
+              <ul>
+                <li>Business rows and hierarchy should still feel native to the main settings stack.</li>
+              </ul>
+            </article>
+
+            <article class="note" data-note="devices">
+              <h3>Linked Devices</h3>
+              <ul>
+                <li>Security surfaces need calm wording and clear session states.</li>
+              </ul>
+            </article>
+          </div>
+
+          <div class="section right-links">
+            <p class="section-label">Updated Documents</p>
+            <a href="./UI_RESET_BACKLOG.md">
+              <span class="material-symbols-rounded">description</span>
+              UI_RESET_BACKLOG.md
+            </a>
+            <a href="./IMPLEMENTATION_BACKLOG.md">
+              <span class="material-symbols-rounded">description</span>
+              IMPLEMENTATION_BACKLOG.md
+            </a>
+          </div>
+        </aside>
+      </div>
+    </div>
+
+    <script>
+      const body = document.body;
+      const themeButtons = document.querySelectorAll(".theme-toggle");
+      const screenButtons = document.querySelectorAll(".screen-chip");
+      const screens = document.querySelectorAll(".screen");
+      const notes = document.querySelectorAll(".note");
+
+      function setTheme(theme) {
+        body.dataset.theme = theme;
+        themeButtons.forEach((button) => {
+          button.classList.toggle("active", button.dataset.themeTarget === theme);
+        });
+      }
+
+      function setScreen(screen) {
+        body.dataset.screen = screen;
+        screenButtons.forEach((button) => {
+          button.classList.toggle("active", button.dataset.screenTarget === screen);
+        });
+        screens.forEach((node) => {
+          node.classList.toggle("active", node.dataset.screen === screen);
+        });
+        notes.forEach((note) => {
+          note.classList.toggle("active", note.dataset.note === screen);
+        });
+      }
+
+      themeButtons.forEach((button) => {
+        button.addEventListener("click", () => setTheme(button.dataset.themeTarget));
+      });
+
+      screenButtons.forEach((button) => {
+        button.addEventListener("click", () => setScreen(button.dataset.screenTarget));
+      });
+
+      setTheme("telegram-light");
+      setScreen("auth-phone");
+    </script>
+  </body>
+</html>
