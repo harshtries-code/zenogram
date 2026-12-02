@@ -1,3 +1,0 @@
-class TelegramEmbeddedCredentials {
-  TelegramEmbeddedCredentials._();
-}

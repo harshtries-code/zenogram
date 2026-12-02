@@ -1,6 +1,10 @@
 import 'package:flutter/foundation.dart';
-import 'package:zenogram/core/telegram/telegram_embedded_credentials.dart';
 
+/// Telegram API credentials come only from `--dart-define` build flags.
+///
+/// There is intentionally no fallback key in source: a build without
+/// credentials fails closed into the "not ready" screen instead of
+/// shipping someone else's API identity.
 @immutable
 class TelegramAppConfig {
   const TelegramAppConfig({
@@ -14,14 +18,10 @@ class TelegramAppConfig {
     final apiHash = const String.fromEnvironment('TELEGRAM_API_HASH');
     final useTestDc =
         const String.fromEnvironment('TELEGRAM_USE_TEST_DC') == 'true';
-    final parsedApiId = int.tryParse(apiIdRaw);
-    final normalizedApiHash = apiHash.trim();
 
     return TelegramAppConfig(
-      apiId: parsedApiId ?? TelegramEmbeddedCredentials.apiId,
-      apiHash: normalizedApiHash.isEmpty
-          ? TelegramEmbeddedCredentials.apiHash
-          : normalizedApiHash,
+      apiId: int.tryParse(apiIdRaw),
+      apiHash: apiHash.trim(),
       useTestDc: useTestDc,
     );
   }

@@ -4,10 +4,10 @@ Zenogram is a multiplatform Telegram client built in Flutter with a premium UI l
 
 ## Local Workspace
 
-Current laptop workspace:
-- Project root: `C:\Users\harsh\OneDrive\Documents\open source apps\zenogram`
-- Flutter SDK: `C:\Users\harsh\.puro\envs\stable\flutter`
-- Android SDK: `C:\Users\harsh\AppData\Local\Android\Sdk`
+Local setup (adjust these paths to your machine):
+- Project root: `<your checkout path>`
+- Flutter SDK: `<path to Flutter SDK>`
+- Android SDK: `<path to Android SDK>`
 
 If the project is moved again, update `android/local.properties` instead of hardcoding a different path in source files.
 
