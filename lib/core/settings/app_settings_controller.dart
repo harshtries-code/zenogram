@@ -25,7 +25,8 @@ class AppSettingsController extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> setThemeMode(ThemeMode mode) => _save(_settings.copyWith(themeMode: mode));
+  Future<void> setThemeMode(ThemeMode mode) =>
+      _save(_settings.copyWith(themeMode: mode));
 
   Future<void> toggleThemeMode() {
     final nextMode = switch (_settings.themeMode) {
@@ -57,12 +58,20 @@ class AppSettingsController extends ChangeNotifier {
   Future<void> setStorageNotificationsEnabled(bool enabled) =>
       _save(_settings.copyWith(storageNotificationsEnabled: enabled));
 
-  Future<void> setTransferProgressNotificationsEnabled(bool enabled) => _save(
-    _settings.copyWith(transferProgressNotificationsEnabled: enabled),
-  );
+  Future<void> setTransferProgressNotificationsEnabled(bool enabled) =>
+      _save(_settings.copyWith(transferProgressNotificationsEnabled: enabled));
 
   Future<void> setBatteryOptimizationHelperEnabled(bool enabled) =>
       _save(_settings.copyWith(batteryOptimizationHelperEnabled: enabled));
+
+  Future<void> setShowSecondsInTimestamps(bool enabled) =>
+      _save(_settings.copyWith(showSecondsInTimestamps: enabled));
+
+  Future<void> setChatWallpaper(String path) =>
+      _save(_settings.copyWith(chatWallpaperPath: path));
+
+  Future<void> clearChatWallpaper() =>
+      _save(_settings.copyWith(clearWallpaper: true));
 
   Future<void> _save(AppSettings nextSettings) async {
     if (nextSettings == _settings) {

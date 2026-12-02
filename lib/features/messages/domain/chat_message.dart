@@ -1,4 +1,11 @@
+import 'dart:typed_data';
+
 import 'package:flutter/foundation.dart';
+import 'package:zenogram/core/telegram/message_call.dart';
+import 'package:zenogram/features/messages/domain/link_preview.dart';
+import 'package:zenogram/features/messages/domain/message_entity.dart';
+import 'package:zenogram/features/messages/domain/message_poll.dart';
+import 'package:zenogram/features/messages/domain/message_reaction.dart';
 
 enum ChatMessageKind {
   text,
@@ -10,6 +17,10 @@ enum ChatMessageKind {
   videoNote,
   sticker,
   animation,
+  poll,
+  contact,
+  location,
+  call,
   service,
   unsupported,
 }
@@ -32,8 +43,22 @@ class ChatMessage {
     this.mediaLocalPath,
     this.mediaFileName,
     this.mediaDurationSeconds,
+    this.minithumbnailBytes,
     this.replyToMessageId,
     this.replyPreview,
+    this.forwardDate,
+    this.isPending = false,
+    this.linkPreview,
+    this.entities = const [],
+    this.poll,
+    this.reactions = const [],
+    this.viewCount = 0,
+    this.contactName,
+    this.contactPhone,
+    this.contactUserId,
+    this.latitude,
+    this.longitude,
+    this.call,
   });
 
   final int id;
@@ -51,15 +76,34 @@ class ChatMessage {
   final String? mediaLocalPath;
   final String? mediaFileName;
   final int? mediaDurationSeconds;
+
+  /// Decoded TDLib minithumbnail (tiny blurred preview) for video/animation.
+  final Uint8List? minithumbnailBytes;
   final int? replyToMessageId;
   final String? replyPreview;
+  final int? forwardDate;
+  final bool isPending;
+  final LinkPreviewData? linkPreview;
+  final List<MessageEntity> entities;
+  final PollData? poll;
+  final List<MessageReactionData> reactions;
+  final int viewCount;
+  final String? contactName;
+  final String? contactPhone;
+  final int? contactUserId;
+  final double? latitude;
+  final double? longitude;
+  final CallContent? call;
 
   bool get isService => kind == ChatMessageKind.service;
+  bool get isCall => kind == ChatMessageKind.call;
   bool get hasPhoto => kind == ChatMessageKind.photo;
   bool get hasVideo => kind == ChatMessageKind.video;
+  bool get hasVideoNote => kind == ChatMessageKind.videoNote;
   bool get hasMedia =>
       kind == ChatMessageKind.photo ||
       kind == ChatMessageKind.video ||
+      kind == ChatMessageKind.videoNote ||
       kind == ChatMessageKind.document ||
       kind == ChatMessageKind.animation;
 
@@ -79,8 +123,22 @@ class ChatMessage {
     String? mediaLocalPath,
     String? mediaFileName,
     int? mediaDurationSeconds,
+    Uint8List? minithumbnailBytes,
     int? replyToMessageId,
     String? replyPreview,
+    int? forwardDate,
+    bool? isPending,
+    LinkPreviewData? linkPreview,
+    List<MessageEntity>? entities,
+    PollData? poll,
+    List<MessageReactionData>? reactions,
+    int? viewCount,
+    String? contactName,
+    String? contactPhone,
+    int? contactUserId,
+    double? latitude,
+    double? longitude,
+    CallContent? call,
   }) {
     return ChatMessage(
       id: id ?? this.id,
@@ -98,8 +156,22 @@ class ChatMessage {
       mediaLocalPath: mediaLocalPath ?? this.mediaLocalPath,
       mediaFileName: mediaFileName ?? this.mediaFileName,
       mediaDurationSeconds: mediaDurationSeconds ?? this.mediaDurationSeconds,
+      minithumbnailBytes: minithumbnailBytes ?? this.minithumbnailBytes,
       replyToMessageId: replyToMessageId ?? this.replyToMessageId,
       replyPreview: replyPreview ?? this.replyPreview,
+      forwardDate: forwardDate ?? this.forwardDate,
+      isPending: isPending ?? this.isPending,
+      linkPreview: linkPreview ?? this.linkPreview,
+      entities: entities ?? this.entities,
+      poll: poll ?? this.poll,
+      reactions: reactions ?? this.reactions,
+      viewCount: viewCount ?? this.viewCount,
+      contactName: contactName ?? this.contactName,
+      contactPhone: contactPhone ?? this.contactPhone,
+      contactUserId: contactUserId ?? this.contactUserId,
+      latitude: latitude ?? this.latitude,
+      longitude: longitude ?? this.longitude,
+      call: call ?? this.call,
     );
   }
 }

@@ -152,6 +152,18 @@ class ChatListController extends ChangeNotifier {
     }
   }
 
+  Future<void> togglePin(ChatSummary chat) {
+    return _repository.setChatPinned(chat.chatId, !chat.isPinned);
+  }
+
+  Future<void> toggleMute(ChatSummary chat) {
+    return _repository.setChatMuted(chat.chatId, !chat.isMuted);
+  }
+
+  Future<void> toggleArchive(ChatSummary chat) {
+    return _repository.setChatArchived(chat.chatId, !chat.isArchived);
+  }
+
   @override
   void dispose() {
     _authController.removeListener(_handleAuthChanged);

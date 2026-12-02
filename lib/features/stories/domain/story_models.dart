@@ -34,6 +34,7 @@ class StoryDetail {
     required this.caption,
     this.mediaFileId,
     this.mediaPath,
+    this.videoDurationSeconds = 0,
     this.isPostedToChatPage = false,
     this.canReply = false,
     this.canGetStatistics = false,
@@ -47,6 +48,9 @@ class StoryDetail {
   final String caption;
   final int? mediaFileId;
   final String? mediaPath;
+
+  /// Video length in seconds; 0 for photos and unknown lengths.
+  final int videoDurationSeconds;
   final bool isPostedToChatPage;
   final bool canReply;
   final bool canGetStatistics;

@@ -40,6 +40,8 @@ class AppSettings {
     required this.storageNotificationsEnabled,
     required this.transferProgressNotificationsEnabled,
     required this.batteryOptimizationHelperEnabled,
+    required this.showSecondsInTimestamps,
+    this.chatWallpaperPath,
   });
 
   factory AppSettings.defaults() {
@@ -52,6 +54,7 @@ class AppSettings {
       storageNotificationsEnabled: true,
       transferProgressNotificationsEnabled: true,
       batteryOptimizationHelperEnabled: true,
+      showSecondsInTimestamps: false,
     );
   }
 
@@ -63,6 +66,10 @@ class AppSettings {
   final bool storageNotificationsEnabled;
   final bool transferProgressNotificationsEnabled;
   final bool batteryOptimizationHelperEnabled;
+  final bool showSecondsInTimestamps;
+
+  /// Local image shown behind chat threads; null for the plain theme.
+  final String? chatWallpaperPath;
 
   AppSettings copyWith({
     ThemeMode? themeMode,
@@ -73,6 +80,9 @@ class AppSettings {
     bool? storageNotificationsEnabled,
     bool? transferProgressNotificationsEnabled,
     bool? batteryOptimizationHelperEnabled,
+    bool? showSecondsInTimestamps,
+    String? chatWallpaperPath,
+    bool clearWallpaper = false,
   }) {
     return AppSettings(
       themeMode: themeMode ?? this.themeMode,
@@ -89,6 +99,11 @@ class AppSettings {
       batteryOptimizationHelperEnabled:
           batteryOptimizationHelperEnabled ??
           this.batteryOptimizationHelperEnabled,
+      showSecondsInTimestamps:
+          showSecondsInTimestamps ?? this.showSecondsInTimestamps,
+      chatWallpaperPath: clearWallpaper
+          ? null
+          : chatWallpaperPath ?? this.chatWallpaperPath,
     );
   }
 }

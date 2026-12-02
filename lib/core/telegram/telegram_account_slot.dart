@@ -32,8 +32,7 @@ class TelegramAccountSlot {
       databaseDirectoryName:
           databaseDirectoryName ?? this.databaseDirectoryName,
       accountId: clearAccountId ? null : accountId ?? this.accountId,
-      displayName:
-          clearDisplayName ? null : displayName ?? this.displayName,
+      displayName: clearDisplayName ? null : displayName ?? this.displayName,
       isPremium: isPremium ?? this.isPremium,
     );
   }

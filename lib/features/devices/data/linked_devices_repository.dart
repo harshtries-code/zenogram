@@ -40,7 +40,9 @@ class TelegramLinkedDevicesRepository implements LinkedDevicesRepository {
 
   @override
   Future<LinkedDevicesSnapshot> loadSnapshot() async {
-    final sessionsResponse = await _bridge.request({'@type': 'getActiveSessions'});
+    final sessionsResponse = await _bridge.request({
+      '@type': 'getActiveSessions',
+    });
     _throwIfError(sessionsResponse);
     final sessions = td.Sessions.fromJson(sessionsResponse);
 
@@ -51,7 +53,9 @@ class TelegramLinkedDevicesRepository implements LinkedDevicesRepository {
     final websites = td.ConnectedWebsites.fromJson(websitesResponse);
 
     return LinkedDevicesSnapshot(
-      devices: sessions.sessions.map(_linkedDeviceFromTd).toList(growable: false),
+      devices: sessions.sessions
+          .map(_linkedDeviceFromTd)
+          .toList(growable: false),
       websites: websites.websites
           .map(_connectedWebsiteFromTd)
           .toList(growable: false),

@@ -14,11 +14,7 @@ class ChatDraft {
 
   bool get isEmpty => text.trim().isEmpty;
 
-  ChatDraft copyWith({
-    int? chatId,
-    String? text,
-    int? replyToMessageId,
-  }) {
+  ChatDraft copyWith({int? chatId, String? text, int? replyToMessageId}) {
     return ChatDraft(
       chatId: chatId ?? this.chatId,
       text: text ?? this.text,

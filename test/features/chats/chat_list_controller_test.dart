@@ -10,25 +10,28 @@ import 'package:zenogram/features/chats/data/chat_repository.dart';
 import 'package:zenogram/features/chats/domain/chat_summary.dart';
 
 void main() {
-  test('chat list controller reports configuration missing when telegram keys are absent', () async {
-    final authController = AuthController(
-      telegramClient: FakeTelegramClient(),
-      appConfig: const TelegramAppConfig(
-        apiId: null,
-        apiHash: '',
-        useTestDc: false,
-      ),
-    );
-    final controller = ChatListController(
-      authController: authController,
-      repository: FakeChatRepository.empty(),
-    );
+  test(
+    'chat list controller reports configuration missing when telegram keys are absent',
+    () async {
+      final authController = AuthController(
+        telegramClient: FakeTelegramClient(),
+        appConfig: const TelegramAppConfig(
+          apiId: null,
+          apiHash: '',
+          useTestDc: false,
+        ),
+      );
+      final controller = ChatListController(
+        authController: authController,
+        repository: FakeChatRepository.empty(),
+      );
 
-    await authController.initialize();
-    await controller.initialize();
+      await authController.initialize();
+      await controller.initialize();
 
-    expect(controller.status, ChatListStatus.configurationMissing);
-  });
+      expect(controller.status, ChatListStatus.configurationMissing);
+    },
+  );
 
   test('chat list controller stays signed out until auth is ready', () async {
     final telegramClient = FakeTelegramClient()
@@ -180,18 +183,35 @@ class FakeTelegramClient implements TelegramClient {
 
   @override
   Future<void> submitPhoneNumber(String phoneNumber) async {}
+
+  @override
+  Future<void> setChatPinned(int chatId, bool pinned) async {}
+
+  @override
+  Future<void> setChatMuted(int chatId, bool muted) async {}
+
+  @override
+  Future<void> setChatArchived(int chatId, bool archived) async {}
+
+  @override
+  Future<TelegramChatSummary?> resolvePublicChat(String username) async => null;
+
+  @override
+  Future<TelegramChatSummary?> importContact({
+    required String phoneNumber,
+    required String firstName,
+    required String lastName,
+  }) async => null;
 }
 
 class FakeChatRepository implements ChatRepository {
   FakeChatRepository({
     required List<ChatSummary> current,
     List<ChatFolderSummary> folders = const [],
-  })  : _current = current,
-        _folders = folders;
+  }) : _current = current,
+       _folders = folders;
 
-  FakeChatRepository.empty()
-      : _current = const [],
-        _folders = const [];
+  FakeChatRepository.empty() : _current = const [], _folders = const [];
 
   final List<ChatSummary> _current;
   final List<ChatFolderSummary> _folders;
@@ -204,6 +224,25 @@ class FakeChatRepository implements ChatRepository {
 
   @override
   Future<void> loadMoreChats() async {}
+
+  @override
+  Future<void> setChatPinned(int chatId, bool pinned) async {}
+
+  @override
+  Future<void> setChatMuted(int chatId, bool muted) async {}
+
+  @override
+  Future<void> setChatArchived(int chatId, bool archived) async {}
+
+  @override
+  Future<ChatSummary?> resolvePublicChat(String username) async => null;
+
+  @override
+  Future<ChatSummary?> importContact({
+    required String phoneNumber,
+    required String firstName,
+    required String lastName,
+  }) async => null;
 
   @override
   Stream<List<ChatSummary>> watchChats() => const Stream.empty();

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:zenogram/core/errors/presentable_error.dart';
 import 'package:zenogram/core/theme/app_theme.dart';
 import 'package:zenogram/features/chats/domain/chat_summary.dart';
 import 'package:zenogram/features/search/application/global_search_controller.dart';
@@ -21,7 +22,9 @@ class _SearchScreenState extends State<SearchScreen> {
     super.initState();
     _controller = GlobalSearchController.instance();
     _controller.initialize();
-    _textController.addListener(() => _controller.updateQuery(_textController.text));
+    _textController.addListener(
+      () => _controller.updateQuery(_textController.text),
+    );
   }
 
   @override
@@ -72,12 +75,17 @@ class _SearchScreenState extends State<SearchScreen> {
                           onTap: () => _controller.setFilter(filter),
                           child: AnimatedContainer(
                             duration: const Duration(milliseconds: 180),
-                            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 16,
+                              vertical: 8,
+                            ),
                             decoration: BoxDecoration(
                               color: active ? ext.accentPrimary : ext.sectionBg,
                               borderRadius: BorderRadius.circular(18),
                               border: Border.all(
-                                color: active ? ext.accentPrimary : ext.dividerColor,
+                                color: active
+                                    ? ext.accentPrimary
+                                    : ext.dividerColor,
                               ),
                             ),
                             child: Text(
@@ -85,7 +93,9 @@ class _SearchScreenState extends State<SearchScreen> {
                               style: TextStyle(
                                 fontSize: 13,
                                 fontWeight: FontWeight.w600,
-                                color: active ? Colors.white : ext.textSecondary,
+                                color: active
+                                    ? Colors.white
+                                    : ext.textSecondary,
                               ),
                             ),
                           ),
@@ -95,9 +105,7 @@ class _SearchScreenState extends State<SearchScreen> {
                   ),
                 ),
                 const SizedBox(height: 18),
-                Expanded(
-                  child: _buildBody(ext, bottomPad),
-                ),
+                Expanded(child: _buildBody(ext, bottomPad)),
               ],
             ),
           ),
@@ -141,7 +149,9 @@ class _SearchScreenState extends State<SearchScreen> {
           child: Padding(
             padding: const EdgeInsets.all(24),
             child: Text(
-              _controller.errorMessage ?? 'Search failed.',
+              _controller.errorMessage == null
+                  ? 'Search failed.'
+                  : presentableError(_controller.errorMessage!),
               textAlign: TextAlign.center,
               style: TextStyle(color: ext.accentDanger),
             ),
@@ -175,7 +185,7 @@ class _SearchScreenState extends State<SearchScreen> {
               (hit) => _MessageHitTile(
                 hit: hit,
                 ext: ext,
-                onTap: () => _openChat(hit.chat),
+                onTap: () => _openChatAtMessage(hit),
               ),
             ),
           ],
@@ -187,8 +197,15 @@ class _SearchScreenState extends State<SearchScreen> {
 
   Future<void> _openChat(ChatSummary chat) {
     return Navigator.of(context).push(
+      MaterialPageRoute<void>(builder: (_) => ChatThreadScreen(chat: chat)),
+    );
+  }
+
+  Future<void> _openChatAtMessage(GlobalMessageSearchHit hit) {
+    return Navigator.of(context).push(
       MaterialPageRoute<void>(
-        builder: (_) => ChatThreadScreen(chat: chat),
+        builder: (_) =>
+            ChatThreadScreen(chat: hit.chat, jumpToMessageId: hit.message.id),
       ),
     );
   }
@@ -251,10 +268,7 @@ class _SearchField extends StatelessWidget {
 }
 
 class _SectionHeader extends StatelessWidget {
-  const _SectionHeader({
-    required this.label,
-    required this.ext,
-  });
+  const _SectionHeader({required this.label, required this.ext});
 
   final String label;
   final ZThemeExtension ext;

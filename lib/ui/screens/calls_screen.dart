@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:zenogram/core/errors/presentable_error.dart';
 import 'package:zenogram/core/theme/app_theme.dart';
+import 'package:zenogram/ui/common/frosted_app_bar.dart';
+import 'package:zenogram/ui/common/glass_sheet.dart';
 import 'package:zenogram/features/calls/application/calls_controller.dart';
 import 'package:zenogram/features/calls/domain/call_models.dart';
 import 'package:zenogram/features/chats/domain/chat_summary.dart';
@@ -29,12 +32,13 @@ class _CallsScreenState extends State<CallsScreen> {
       builder: (context, _) {
         return Scaffold(
           backgroundColor: ext.windowBgGrey,
-          appBar: AppBar(
-            backgroundColor: ext.appBarBg,
+          appBar: FrostedAppBar(
             title: const Text('Calls & Streams'),
             actions: [
               IconButton(
-                onPressed: _controller.isBusy ? null : _openCreateVideoChatDialog,
+                onPressed: _controller.isBusy
+                    ? null
+                    : _openCreateVideoChatDialog,
                 icon: const Icon(Icons.add_rounded),
               ),
             ],
@@ -42,86 +46,89 @@ class _CallsScreenState extends State<CallsScreen> {
           body: RefreshIndicator(
             onRefresh: _controller.refresh,
             child: switch (_controller.status) {
-              CallsStatus.loading || CallsStatus.bootstrapping =>
-                const Center(child: CircularProgressIndicator()),
+              CallsStatus.loading || CallsStatus.bootstrapping => const Center(
+                child: CircularProgressIndicator(),
+              ),
               CallsStatus.signedOut => _CallsStateView(
-                  ext: ext,
-                  title: 'Sign in to manage calls',
-                  message:
-                      'Calls and live streams use the active Telegram account state.',
-                ),
+                ext: ext,
+                title: 'Sign in to manage calls',
+                message:
+                    'Calls and live streams use the active Telegram account state.',
+              ),
               CallsStatus.unsupported => _CallsStateView(
-                  ext: ext,
-                  title: 'Calls unavailable',
-                  message:
-                      'The current platform build is not wired to Telegram calling surfaces.',
-                ),
+                ext: ext,
+                title: 'Calls unavailable',
+                message:
+                    'The current platform build is not wired to Telegram calling surfaces.',
+              ),
               CallsStatus.error => _CallsStateView(
-                  ext: ext,
-                  title: 'Calls failed to load',
-                  message:
-                      _controller.errorMessage ?? 'An unknown error occurred.',
-                ),
+                ext: ext,
+                title: 'Calls failed to load',
+                message: _controller.errorMessage == null
+                    ? 'An unknown error occurred.'
+                    : presentableError(_controller.errorMessage!),
+              ),
               CallsStatus.ready => ListView(
-                  padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
-                  children: [
-                    _SectionCard(
-                      ext: ext,
-                      title: 'Direct Calls',
-                      child: _controller.directCalls.isEmpty
-                          ? Text(
-                              'Zenogram is tracking TDLib call state, but peer voice and video media are still blocked until the native tgcalls bridge is attached. Incoming or ongoing calls appear here and can be ended from this screen.',
-                              style: TextStyle(
-                                color: ext.textSecondary,
-                                height: 1.35,
-                              ),
-                            )
-                          : Column(
-                              children: _controller.directCalls
-                                  .map(
-                                    (call) => _DirectCallTile(
-                                      ext: ext,
-                                      call: call,
-                                      busy: _controller.isBusy,
-                                      onEnd: () => _controller.discardCall(call),
-                                    ),
-                                  )
-                                  .toList(growable: false),
+                padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
+                children: [
+                  _SectionCard(
+                    ext: ext,
+                    title: 'Direct Calls',
+                    child: _controller.directCalls.isEmpty
+                        ? Text(
+                            'Zenogram is tracking TDLib call state, but peer voice and video media are still blocked until the native tgcalls bridge is attached. Incoming or ongoing calls appear here and can be ended from this screen.',
+                            style: TextStyle(
+                              color: ext.textSecondary,
+                              height: 1.35,
                             ),
-                    ),
+                          )
+                        : Column(
+                            children: _controller.directCalls
+                                .map(
+                                  (call) => _DirectCallTile(
+                                    ext: ext,
+                                    call: call,
+                                    busy: _controller.isBusy,
+                                    onEnd: () => _controller.discardCall(call),
+                                  ),
+                                )
+                                .toList(growable: false),
+                          ),
+                  ),
+                  const SizedBox(height: 12),
+                  _SectionCard(
+                    ext: ext,
+                    title: 'Video Chats & Live Streams',
+                    actionLabel: 'Create',
+                    onAction: _controller.isBusy
+                        ? null
+                        : _openCreateVideoChatDialog,
+                    child: _controller.videoChats.isEmpty
+                        ? Text(
+                            'No active video chats or RTMP live streams were found in the current chats.',
+                            style: TextStyle(color: ext.textSecondary),
+                          )
+                        : Column(
+                            children: _controller.videoChats
+                                .map(
+                                  (videoChat) => _VideoChatTile(
+                                    ext: ext,
+                                    summary: videoChat,
+                                    onTap: () => _openVideoChatSheet(videoChat),
+                                  ),
+                                )
+                                .toList(growable: false),
+                          ),
+                  ),
+                  if (_controller.errorMessage != null) ...[
                     const SizedBox(height: 12),
-                    _SectionCard(
-                      ext: ext,
-                      title: 'Video Chats & Live Streams',
-                      actionLabel: 'Create',
-                      onAction:
-                          _controller.isBusy ? null : _openCreateVideoChatDialog,
-                      child: _controller.videoChats.isEmpty
-                          ? Text(
-                              'No active video chats or RTMP live streams were found in the current chats.',
-                              style: TextStyle(color: ext.textSecondary),
-                            )
-                          : Column(
-                              children: _controller.videoChats
-                                  .map(
-                                    (videoChat) => _VideoChatTile(
-                                      ext: ext,
-                                      summary: videoChat,
-                                      onTap: () => _openVideoChatSheet(videoChat),
-                                    ),
-                                  )
-                                  .toList(growable: false),
-                            ),
+                    Text(
+                      presentableError(_controller.errorMessage!),
+                      style: TextStyle(color: ext.accentDanger),
                     ),
-                    if (_controller.errorMessage != null) ...[
-                      const SizedBox(height: 12),
-                      Text(
-                        _controller.errorMessage!,
-                        style: TextStyle(color: ext.accentDanger),
-                      ),
-                    ],
                   ],
-                ),
+                ],
+              ),
             },
           ),
         );
@@ -131,12 +138,22 @@ class _CallsScreenState extends State<CallsScreen> {
 
   Future<void> _openCreateVideoChatDialog() async {
     final titleController = TextEditingController();
+    try {
+      await _runCreateVideoChatDialog(titleController);
+    } finally {
+      titleController.dispose();
+    }
+  }
+
+  Future<void> _runCreateVideoChatDialog(
+    TextEditingController titleController,
+  ) async {
     ChatSummary? selectedChat = _controller.eligibleChats.isEmpty
         ? null
         : _controller.eligibleChats.first;
     var isRtmp = false;
 
-    final confirmed = await showDialog<bool>(
+    final confirmed = await showGlassDialog<bool>(
       context: context,
       builder: (context) => StatefulBuilder(
         builder: (context, setState) => AlertDialog(
@@ -198,9 +215,8 @@ class _CallsScreenState extends State<CallsScreen> {
 
   Future<void> _openVideoChatSheet(VideoChatSummary summary) async {
     final ext = Theme.of(context).extension<ZThemeExtension>()!;
-    await showModalBottomSheet<void>(
+    await showGlassSheet<void>(
       context: context,
-      showDragHandle: true,
       builder: (context) => SafeArea(
         child: Padding(
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
@@ -266,7 +282,7 @@ class _CallsScreenState extends State<CallsScreen> {
     if (!mounted) {
       return;
     }
-    await showDialog<void>(
+    await showGlassDialog<void>(
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('RTMP credentials'),
@@ -308,9 +324,8 @@ class _CallsScreenState extends State<CallsScreen> {
     String? inviteLink;
     String? errorMessage;
 
-    await showModalBottomSheet<void>(
+    await showGlassSheet<void>(
       context: context,
-      showDragHandle: true,
       builder: (context) => StatefulBuilder(
         builder: (context, setState) {
           final ext = Theme.of(context).extension<ZThemeExtension>()!;
@@ -353,7 +368,7 @@ class _CallsScreenState extends State<CallsScreen> {
                         });
                       } catch (error) {
                         setState(() {
-                          errorMessage = error.toString();
+                          errorMessage = presentableError(error);
                         });
                       }
                     },
@@ -394,7 +409,7 @@ class _CallsScreenState extends State<CallsScreen> {
   }
 
   Future<void> _confirmEndVideoChat(VideoChatSummary summary) async {
-    final confirmed = await showDialog<bool>(
+    final confirmed = await showGlassDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('End video chat'),
@@ -459,10 +474,7 @@ class _SectionCard extends StatelessWidget {
                 ),
               ),
               if (actionLabel != null)
-                TextButton(
-                  onPressed: onAction,
-                  child: Text(actionLabel!),
-                ),
+                TextButton(onPressed: onAction, child: Text(actionLabel!)),
             ],
           ),
           const SizedBox(height: 12),
@@ -648,10 +660,7 @@ class _CallsStateView extends StatelessWidget {
                 Text(
                   message,
                   textAlign: TextAlign.center,
-                  style: TextStyle(
-                    color: ext.textSecondary,
-                    height: 1.35,
-                  ),
+                  style: TextStyle(color: ext.textSecondary, height: 1.35),
                 ),
               ],
             ),

@@ -48,12 +48,14 @@ class ChatSummary {
     required this.unreadCount,
     required this.avatarLabel,
     required this.avatarColor,
+    this.photoPath,
     required this.type,
     required this.isMuted,
     required this.isPinned,
     required this.isArchived,
     required this.folderIds,
     this.peerUserId,
+    this.hasDraft = false,
   });
 
   factory ChatSummary.fromTelegram(TelegramChatSummary summary) {
@@ -65,12 +67,14 @@ class ChatSummary {
       unreadCount: summary.unreadCount,
       avatarLabel: summary.avatarLabel,
       avatarColor: _colorForChat(summary.chatId, summary.type),
+      photoPath: summary.photoPath,
       type: summary.type,
       isMuted: summary.isMuted,
       isPinned: summary.isPinned,
       isArchived: summary.isArchived,
       folderIds: summary.folderIds,
       peerUserId: summary.peerUserId,
+      hasDraft: summary.hasDraft,
     );
   }
 
@@ -81,12 +85,14 @@ class ChatSummary {
   final int unreadCount;
   final String avatarLabel;
   final Color avatarColor;
+  final String? photoPath;
   final TelegramConversationType type;
   final bool isMuted;
   final bool isPinned;
   final bool isArchived;
   final List<int> folderIds;
   final int? peerUserId;
+  final bool hasDraft;
 
   static Color _colorForChat(int chatId, TelegramConversationType type) {
     const palette = [

@@ -17,6 +17,8 @@ class AppSettingsStore {
       'notifications.transfer_progress.enabled';
   static const _batteryOptimizationHelperKey =
       'performance.battery_optimization_helper.enabled';
+  static const _showSecondsKey = 'appearance.timestamps.show_seconds';
+  static const _wallpaperKey = 'appearance.chat.wallpaper_path';
 
   Future<AppSettings> load() async {
     final prefs = await SharedPreferences.getInstance();
@@ -54,6 +56,10 @@ class AppSettingsStore {
       batteryOptimizationHelperEnabled:
           prefs.getBool(_batteryOptimizationHelperKey) ??
           defaults.batteryOptimizationHelperEnabled,
+      showSecondsInTimestamps:
+          prefs.getBool(_showSecondsKey) ?? defaults.showSecondsInTimestamps,
+      chatWallpaperPath:
+          prefs.getString(_wallpaperKey) ?? defaults.chatWallpaperPath,
     );
   }
 
@@ -80,6 +86,13 @@ class AppSettingsStore {
       _batteryOptimizationHelperKey,
       settings.batteryOptimizationHelperEnabled,
     );
+    await prefs.setBool(_showSecondsKey, settings.showSecondsInTimestamps);
+    final wallpaper = settings.chatWallpaperPath;
+    if (wallpaper == null) {
+      await prefs.remove(_wallpaperKey);
+    } else {
+      await prefs.setString(_wallpaperKey, wallpaper);
+    }
   }
 
   T _enumFromName<T extends Enum>(

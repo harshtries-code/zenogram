@@ -116,6 +116,39 @@ class ActiveTelegramClient implements TelegramClient {
     return _requireDelegate().logout(accountId: accountId);
   }
 
+  @override
+  Future<void> setChatPinned(int chatId, bool pinned) {
+    return _requireDelegate().setChatPinned(chatId, pinned);
+  }
+
+  @override
+  Future<void> setChatMuted(int chatId, bool muted) {
+    return _requireDelegate().setChatMuted(chatId, muted);
+  }
+
+  @override
+  Future<void> setChatArchived(int chatId, bool archived) {
+    return _requireDelegate().setChatArchived(chatId, archived);
+  }
+
+  @override
+  Future<TelegramChatSummary?> resolvePublicChat(String username) {
+    return _requireDelegate().resolvePublicChat(username);
+  }
+
+  @override
+  Future<TelegramChatSummary?> importContact({
+    required String phoneNumber,
+    required String firstName,
+    required String lastName,
+  }) {
+    return _requireDelegate().importContact(
+      phoneNumber: phoneNumber,
+      firstName: firstName,
+      lastName: lastName,
+    );
+  }
+
   TelegramClient _requireDelegate() {
     final delegate = _delegate;
     if (delegate == null) {

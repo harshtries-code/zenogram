@@ -23,9 +23,9 @@ class CallsController extends ChangeNotifier {
     required AuthController authController,
     required ChatRepository chatRepository,
     required CallsRepository callsRepository,
-  })  : _authController = authController,
-        _chatRepository = chatRepository,
-        _callsRepository = callsRepository;
+  }) : _authController = authController,
+       _chatRepository = chatRepository,
+       _callsRepository = callsRepository;
 
   factory CallsController.instance() {
     return _instance ??= CallsController(
@@ -75,28 +75,26 @@ class CallsController extends ChangeNotifier {
     _directCalls = _callsRepository.currentDirectCalls;
     _videoChats = _callsRepository.currentVideoChats;
     _authController.addListener(_handleAuthChanged);
-    _directCallsSubscription = _callsRepository.watchDirectCalls().listen(
-      (calls) {
-        _directCalls = calls;
+    _directCallsSubscription = _callsRepository.watchDirectCalls().listen((
+      calls,
+    ) {
+      _directCalls = calls;
+      notifyListeners();
+    });
+    _videoChatsSubscription = _callsRepository.watchVideoChats().listen((
+      videoChats,
+    ) {
+      _videoChats = videoChats;
+      notifyListeners();
+    });
+    _chatsSubscription = _chatRepository.watchChats().listen((chats) {
+      _allChats = chats;
+      if (_authController.stage == ZenogramAuthStage.authenticated) {
+        unawaited(refresh());
+      } else {
         notifyListeners();
-      },
-    );
-    _videoChatsSubscription = _callsRepository.watchVideoChats().listen(
-      (videoChats) {
-        _videoChats = videoChats;
-        notifyListeners();
-      },
-    );
-    _chatsSubscription = _chatRepository.watchChats().listen(
-      (chats) {
-        _allChats = chats;
-        if (_authController.stage == ZenogramAuthStage.authenticated) {
-          unawaited(refresh());
-        } else {
-          notifyListeners();
-        }
-      },
-    );
+      }
+    });
     _initialized = true;
     await refresh();
   }

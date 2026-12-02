@@ -43,3 +43,9 @@ app.*.map.json
 /android/app/debug
 /android/app/profile
 /android/app/release
+
+# Release signing secrets: never commit the keystore or its passwords.
+# Back up android/zenogram-release.keystore somewhere safe; losing it
+# means the app identity can never be updated on user devices.
+/android/key.properties
+/android/zenogram-release.keystore

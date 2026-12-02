@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:zenogram/core/errors/presentable_error.dart';
 import 'package:zenogram/features/storage_vault/data/storage_vault_repository.dart';
 import 'package:zenogram/features/storage_vault/domain/vault_entry.dart';
 import 'package:zenogram/features/storage_vault/domain/vault_transfer.dart';
@@ -18,9 +19,8 @@ enum StorageVaultFilter {
 }
 
 class StorageVaultController extends ChangeNotifier {
-  StorageVaultController({
-    required StorageVaultRepository repository,
-  }) : _repository = repository;
+  StorageVaultController({required StorageVaultRepository repository})
+    : _repository = repository;
 
   factory StorageVaultController.instance() {
     return _instance ??= StorageVaultController(
@@ -38,6 +38,7 @@ class StorageVaultController extends ChangeNotifier {
   List<VaultEntry> _entries = const [];
   List<VaultTransfer> _transfers = const [];
   StorageVaultFilter _filter = StorageVaultFilter.all;
+  String _query = '';
   final Set<String> _selectedIds = <String>{};
   bool _initialized = false;
   bool _loading = false;
@@ -47,18 +48,39 @@ class StorageVaultController extends ChangeNotifier {
   List<VaultEntry> get entries => _entries;
   List<VaultTransfer> get transfers => _transfers;
   StorageVaultFilter get filter => _filter;
+  String get query => _query;
   bool get initialized => _initialized;
   bool get isLoading => _loading;
   bool get isLoadingMore => _loadingMore;
   bool get selectionMode => _selectedIds.isNotEmpty;
   bool get hasMoreHistory => _repository.hasMoreHistory;
+  bool get hasLargeActiveTransfer => _transfers.any(
+    (transfer) =>
+        (transfer.status == VaultTransferStatus.running ||
+            transfer.status == VaultTransferStatus.preparing) &&
+        transfer.totalBytes >= 100 * 1024 * 1024,
+  );
   String? get lastError => _lastError;
 
-  List<VaultEntry> get visibleEntries => _entries.where(_matchesFilter).toList(growable: false);
+  List<VaultEntry> get visibleEntries => _entries
+      .where(_matchesFilter)
+      .where(_matchesQuery)
+      .toList(growable: false);
+
+  void setQuery(String query) {
+    final normalized = query.trim();
+    if (normalized == _query) {
+      return;
+    }
+    _query = normalized;
+    notifyListeners();
+  }
 
   List<VaultEntry> get selectedEntries => _selectedIds.isEmpty
       ? const []
-      : _entries.where((entry) => _selectedIds.contains(entry.id)).toList(growable: false);
+      : _entries
+            .where((entry) => _selectedIds.contains(entry.id))
+            .toList(growable: false);
 
   bool isSelected(VaultEntry entry) => _selectedIds.contains(entry.id);
 
@@ -230,6 +252,23 @@ class StorageVaultController extends ChangeNotifier {
     }
   }
 
+  /// Renames the single selected entry. No-op unless exactly one is
+  /// selected; ids survive renames so the selection is kept.
+  Future<void> renameSelected(String title) async {
+    final entries = selectedEntries;
+    if (entries.length != 1) {
+      return;
+    }
+    try {
+      await _repository.renameEntry(entryId: entries.single.id, title: title);
+      _lastError = null;
+      notifyListeners();
+    } catch (error) {
+      _captureError(error);
+      rethrow;
+    }
+  }
+
   @override
   void dispose() {
     _entriesSubscription?.cancel();
@@ -240,15 +279,21 @@ class StorageVaultController extends ChangeNotifier {
   bool _matchesFilter(VaultEntry entry) {
     return switch (_filter) {
       StorageVaultFilter.all => true,
-      StorageVaultFilter.photos => entry.kind == VaultEntryKind.image || entry.isFolder,
-      StorageVaultFilter.videos => entry.kind == VaultEntryKind.video || entry.isFolder,
+      StorageVaultFilter.photos =>
+        entry.kind == VaultEntryKind.image || entry.isFolder,
+      StorageVaultFilter.videos =>
+        entry.kind == VaultEntryKind.video || entry.isFolder,
       StorageVaultFilter.docs => entry.kind == VaultEntryKind.document,
       StorageVaultFilter.audio => entry.kind == VaultEntryKind.audio,
     };
   }
 
+  bool _matchesQuery(VaultEntry entry) {
+    return vaultEntryMatchesQuery(entry, _query);
+  }
+
   void _captureError(Object error) {
-    _lastError = error.toString();
+    _lastError = presentableError(error);
     notifyListeners();
   }
 }

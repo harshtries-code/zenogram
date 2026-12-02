@@ -5,7 +5,7 @@ import 'package:zenogram/features/chats/domain/chat_summary.dart';
 
 class TelegramChatRepository implements ChatRepository {
   TelegramChatRepository({required TelegramClient telegramClient})
-      : _telegramClient = telegramClient;
+    : _telegramClient = telegramClient;
 
   factory TelegramChatRepository.instance() {
     return _instance ??= TelegramChatRepository(
@@ -23,7 +23,8 @@ class TelegramChatRepository implements ChatRepository {
       .toList(growable: false);
 
   @override
-  List<ChatFolderSummary> get currentFolders => _telegramClient.currentChatFolders
+  List<ChatFolderSummary> get currentFolders => _telegramClient
+      .currentChatFolders
       .map(ChatFolderSummary.fromTelegram)
       .toList(growable: false);
 
@@ -45,5 +46,46 @@ class TelegramChatRepository implements ChatRepository {
   @override
   Future<void> loadMoreChats() {
     return _telegramClient.loadMoreChats();
+  }
+
+  @override
+  Future<void> setChatPinned(int chatId, bool pinned) {
+    return _telegramClient.setChatPinned(chatId, pinned);
+  }
+
+  @override
+  Future<void> setChatMuted(int chatId, bool muted) {
+    return _telegramClient.setChatMuted(chatId, muted);
+  }
+
+  @override
+  Future<void> setChatArchived(int chatId, bool archived) {
+    return _telegramClient.setChatArchived(chatId, archived);
+  }
+
+  @override
+  Future<ChatSummary?> resolvePublicChat(String username) async {
+    final summary = await _telegramClient.resolvePublicChat(username);
+    if (summary == null) {
+      return null;
+    }
+    return ChatSummary.fromTelegram(summary);
+  }
+
+  @override
+  Future<ChatSummary?> importContact({
+    required String phoneNumber,
+    required String firstName,
+    required String lastName,
+  }) async {
+    final summary = await _telegramClient.importContact(
+      phoneNumber: phoneNumber,
+      firstName: firstName,
+      lastName: lastName,
+    );
+    if (summary == null) {
+      return null;
+    }
+    return ChatSummary.fromTelegram(summary);
   }
 }

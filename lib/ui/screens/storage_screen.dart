@@ -1,11 +1,17 @@
 import 'dart:async';
 import 'dart:io';
-import 'dart:ui';
 
+import 'package:app_settings/app_settings.dart';
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:zenogram/core/errors/presentable_error.dart';
+import 'package:zenogram/core/settings/app_settings_controller.dart';
 import 'package:zenogram/core/theme/app_theme.dart';
+import 'package:zenogram/ui/common/glass_sheet.dart';
+import 'package:zenogram/core/theme/theme_controller.dart';
+import 'package:zenogram/ui/common/glass_surface.dart';
 import 'package:zenogram/features/messages/domain/chat_message.dart';
 import 'package:zenogram/features/storage_vault/application/storage_vault_controller.dart';
 import 'package:zenogram/features/storage_vault/domain/vault_entry.dart';
@@ -24,6 +30,7 @@ class StorageScreen extends StatefulWidget {
 class _StorageScreenState extends State<StorageScreen> {
   final StorageVaultController _controller = StorageVaultController.instance();
   final ScrollController _scrollController = ScrollController();
+  final TextEditingController _searchController = TextEditingController();
 
   @override
   void initState() {
@@ -34,8 +41,14 @@ class _StorageScreenState extends State<StorageScreen> {
 
   @override
   void dispose() {
+    _searchController.dispose();
     _scrollController.dispose();
     super.dispose();
+  }
+
+  void _clearSearch() {
+    _searchController.clear();
+    _controller.setQuery('');
   }
 
   @override
@@ -43,12 +56,25 @@ class _StorageScreenState extends State<StorageScreen> {
     final ext = Theme.of(context).extension<ZThemeExtension>()!;
 
     return AnimatedBuilder(
-      animation: _controller,
+      animation: Listenable.merge([
+        _controller,
+        AppSettingsController.instance,
+      ]),
       builder: (context, _) {
         final sections = _buildSections(_controller.visibleEntries);
+        final showBatteryCard =
+            !kIsWeb &&
+            defaultTargetPlatform == TargetPlatform.android &&
+            AppSettingsController
+                .instance
+                .settings
+                .batteryOptimizationHelperEnabled &&
+            _controller.hasLargeActiveTransfer;
 
+        final topPad = MediaQuery.of(context).padding.top + 56;
         return Scaffold(
           backgroundColor: ext.windowBgGrey,
+          extendBodyBehindAppBar: true,
           appBar: const ZenogramAppBar(showTransferPill: false),
           body: Stack(
             children: [
@@ -62,7 +88,7 @@ class _StorageScreenState extends State<StorageScreen> {
                   slivers: [
                     SliverToBoxAdapter(
                       child: Padding(
-                        padding: const EdgeInsets.only(top: 24),
+                        padding: EdgeInsets.only(top: topPad + 24),
                         child: Center(
                           child: GestureDetector(
                             onTapDown: (_) => HapticFeedback.lightImpact(),
@@ -116,6 +142,44 @@ class _StorageScreenState extends State<StorageScreen> {
                           ),
                         ),
                       ),
+                    if (showBatteryCard)
+                      SliverToBoxAdapter(
+                        child: Padding(
+                          padding: const EdgeInsets.fromLTRB(16, 18, 16, 0),
+                          child: _BatteryCard(ext: ext),
+                        ),
+                      ),
+                    SliverToBoxAdapter(
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 18, 16, 0),
+                        child: TextField(
+                          controller: _searchController,
+                          onChanged: _controller.setQuery,
+                          textInputAction: TextInputAction.search,
+                          decoration: InputDecoration(
+                            hintText: 'Search vault',
+                            prefixIcon: const Icon(Icons.search_rounded),
+                            suffixIcon: _controller.query.isEmpty
+                                ? null
+                                : IconButton(
+                                    onPressed: _clearSearch,
+                                    icon: const Icon(Icons.clear_rounded),
+                                    tooltip: 'Clear search',
+                                  ),
+                            filled: true,
+                            fillColor: ext.sectionBg,
+                            border: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(14),
+                              borderSide: BorderSide.none,
+                            ),
+                            contentPadding: const EdgeInsets.symmetric(
+                              horizontal: 16,
+                              vertical: 12,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
                     SliverToBoxAdapter(
                       child: Padding(
                         padding: const EdgeInsets.fromLTRB(16, 18, 16, 0),
@@ -351,6 +415,7 @@ class _StorageScreenState extends State<StorageScreen> {
                   onDismiss: _controller.clearSelection,
                   onDownload: _downloadSelected,
                   onDelete: _deleteSelected,
+                  onRename: _renameSelected,
                 ),
               ),
             ],
@@ -361,9 +426,8 @@ class _StorageScreenState extends State<StorageScreen> {
   }
 
   Future<void> _showUploadSheet() async {
-    final choice = await showModalBottomSheet<_UploadChoice>(
+    final choice = await showGlassSheet<_UploadChoice>(
       context: context,
-      showDragHandle: true,
       builder: (context) => SafeArea(
         child: Wrap(
           children: [
@@ -465,6 +529,9 @@ class _StorageScreenState extends State<StorageScreen> {
       final directory = await FilePicker.platform.getDirectoryPath(
         dialogTitle: 'Select download location',
       );
+      if (directory == null || directory.isEmpty) {
+        return;
+      }
       await _controller.downloadSelected(destinationDirectory: directory);
     } catch (error) {
       _showError(error);
@@ -472,7 +539,7 @@ class _StorageScreenState extends State<StorageScreen> {
   }
 
   Future<void> _deleteSelected() async {
-    final confirmed = await showDialog<bool>(
+    final confirmed = await showGlassDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('Delete selected items'),
@@ -502,6 +569,57 @@ class _StorageScreenState extends State<StorageScreen> {
     }
   }
 
+  Future<void> _renameSelected() async {
+    final selected = _controller.selectedEntries;
+    if (selected.length != 1) {
+      return;
+    }
+    final nameController = TextEditingController(text: selected.single.title);
+    try {
+      final saved = await showGlassDialog<bool>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: const Text('Rename'),
+          content: TextField(
+            controller: nameController,
+            autofocus: true,
+            maxLength: 128,
+            textCapitalization: TextCapitalization.sentences,
+            decoration: const InputDecoration(labelText: 'Name'),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () {
+                if (nameController.text.trim().isEmpty) {
+                  ScaffoldMessenger.of(dialogContext).showSnackBar(
+                    const SnackBar(content: Text('Enter a name.')),
+                  );
+                  return;
+                }
+                Navigator.of(dialogContext).pop(true);
+              },
+              child: const Text('Save'),
+            ),
+          ],
+        ),
+      );
+      if (saved != true) {
+        return;
+      }
+      try {
+        await _controller.renameSelected(nameController.text);
+      } catch (error) {
+        _showError(error);
+      }
+    } finally {
+      nameController.dispose();
+    }
+  }
+
   void _handleScroll() {
     if (_scrollController.position.pixels >=
         _scrollController.position.maxScrollExtent - 240) {
@@ -515,7 +633,7 @@ class _StorageScreenState extends State<StorageScreen> {
     }
     ScaffoldMessenger.of(
       context,
-    ).showSnackBar(SnackBar(content: Text(error.toString())));
+    ).showSnackBar(SnackBar(content: Text(presentableError(error))));
   }
 
   List<_StorageSection> _buildSections(List<VaultEntry> entries) {
@@ -993,6 +1111,7 @@ class _SelectionPill extends StatelessWidget {
     required this.onDismiss,
     required this.onDownload,
     required this.onDelete,
+    required this.onRename,
   });
 
   final int count;
@@ -1000,64 +1119,126 @@ class _SelectionPill extends StatelessWidget {
   final VoidCallback onDismiss;
   final Future<void> Function() onDownload;
   final Future<void> Function() onDelete;
+  final Future<void> Function() onRename;
 
   @override
   Widget build(BuildContext context) {
-    return ClipRRect(
+    final reduceGlass = ZenogramThemeController.instance
+        .capabilityProfile(context)
+        .reduceGlass;
+    return GlassSurface(
+      blurEnabled: !reduceGlass,
+      sigma: 20,
       borderRadius: BorderRadius.circular(32),
-      child: BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
-        child: Container(
-          height: 56,
-          decoration: BoxDecoration(
+      child: Container(
+        height: 56,
+        decoration: BoxDecoration(
+          color: reduceGlass
+              ? ext.sectionBg
+              : ext.isDark
+              ? Colors.black.withValues(alpha: 0.52)
+              : Colors.white.withValues(alpha: 0.82),
+          borderRadius: BorderRadius.circular(32),
+          border: Border.all(
             color: ext.isDark
-                ? Colors.black.withValues(alpha: 0.52)
-                : Colors.white.withValues(alpha: 0.82),
-            borderRadius: BorderRadius.circular(32),
-            border: Border.all(
-              color: ext.isDark
-                  ? Colors.white.withValues(alpha: 0.08)
-                  : Colors.white.withValues(alpha: 0.72),
-            ),
-          ),
-          child: Row(
-            children: [
-              IconButton(
-                onPressed: onDismiss,
-                icon: Icon(
-                  Icons.close_rounded,
-                  size: 20,
-                  color: ext.textSecondary,
-                ),
-              ),
-              Expanded(
-                child: Text(
-                  '$count selected',
-                  style: TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w700,
-                    color: ext.textPrimary,
-                  ),
-                ),
-              ),
-              IconButton(
-                onPressed: onDelete,
-                icon: Icon(
-                  Icons.delete_outline_rounded,
-                  color: ext.accentDanger,
-                ),
-              ),
-              Padding(
-                padding: const EdgeInsets.only(right: 8),
-                child: FilledButton.icon(
-                  onPressed: onDownload,
-                  icon: const Icon(Icons.download_rounded, size: 16),
-                  label: const Text('Download'),
-                ),
-              ),
-            ],
+                ? Colors.white.withValues(alpha: 0.08)
+                : Colors.white.withValues(alpha: 0.72),
           ),
         ),
+        child: Row(
+          children: [
+            IconButton(
+              onPressed: onDismiss,
+              icon: Icon(
+                Icons.close_rounded,
+                size: 20,
+                color: ext.textSecondary,
+              ),
+            ),
+            Expanded(
+              child: Text(
+                '$count selected',
+                style: TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w700,
+                  color: ext.textPrimary,
+                ),
+              ),
+            ),
+            if (count == 1)
+              IconButton(
+                onPressed: onRename,
+                icon: Icon(Icons.edit_rounded, color: ext.textSecondary),
+                tooltip: 'Rename',
+              ),
+            IconButton(
+              onPressed: onDelete,
+              icon: Icon(Icons.delete_outline_rounded, color: ext.accentDanger),
+            ),
+            Padding(
+              padding: const EdgeInsets.only(right: 8),
+              child: FilledButton.icon(
+                onPressed: onDownload,
+                icon: const Icon(Icons.download_rounded, size: 16),
+                label: const Text('Download'),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _BatteryCard extends StatelessWidget {
+  const _BatteryCard({required this.ext});
+
+  final ZThemeExtension ext;
+
+  Future<void> _openBatterySettings() async {
+    try {
+      await AppSettings.openAppSettings(
+        type: AppSettingsType.batteryOptimization,
+      );
+    } catch (_) {}
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: ext.sectionBg,
+        borderRadius: BorderRadius.circular(18),
+      ),
+      child: Row(
+        children: [
+          Container(
+            width: 38,
+            height: 38,
+            decoration: BoxDecoration(
+              color: ext.accentWarning.withValues(alpha: 0.15),
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Icon(Icons.battery_saver_rounded, color: ext.accentWarning),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Text(
+              'Large transfer running. Disable battery optimization so '
+              'uploads keep going in the background.',
+              style: TextStyle(
+                color: ext.textSecondary,
+                fontSize: 13,
+                height: 1.35,
+              ),
+            ),
+          ),
+          TextButton(
+            onPressed: _openBatterySettings,
+            child: const Text('Open settings'),
+          ),
+        ],
       ),
     );
   }

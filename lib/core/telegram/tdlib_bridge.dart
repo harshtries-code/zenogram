@@ -59,10 +59,7 @@ class TdlibBridge {
     final completer = Completer<Map<String, dynamic>>();
     _pendingRequests[extra] = completer;
 
-    send(<String, dynamic>{
-      ...request,
-      '@extra': extra,
-    });
+    send(<String, dynamic>{...request, '@extra': extra});
 
     return completer.future.timeout(
       timeout,

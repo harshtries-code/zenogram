@@ -1,16 +1,8 @@
 import 'package:flutter/foundation.dart';
 
-enum VaultTransferKind {
-  upload,
-  download,
-}
+enum VaultTransferKind { upload, download }
 
-enum VaultTransferStatus {
-  preparing,
-  running,
-  completed,
-  failed,
-}
+enum VaultTransferStatus { preparing, running, completed, failed }
 
 @immutable
 class VaultTransfer {

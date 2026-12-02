@@ -1,11 +1,7 @@
 import 'package:zenogram/core/settings/app_settings.dart';
 import 'package:zenogram/core/settings/app_settings_controller.dart';
 
-enum ZenogramNotificationCategory {
-  chats,
-  storageTransfers,
-  transferProgress,
-}
+enum ZenogramNotificationCategory { chats, storageTransfers, transferProgress }
 
 class ZenogramNotificationChannelIds {
   ZenogramNotificationChannelIds._();
@@ -30,13 +26,20 @@ class ZenogramNotificationPolicy {
   bool isEnabled(ZenogramNotificationCategory category) {
     final settings = _settingsController?.settings ?? AppSettings.defaults();
 
+    return shouldNotify(category, settings);
+  }
+
+  static bool shouldNotify(
+    ZenogramNotificationCategory category,
+    AppSettings settings,
+  ) {
     return switch (category) {
       ZenogramNotificationCategory.chats => settings.chatNotificationsEnabled,
       ZenogramNotificationCategory.storageTransfers =>
         settings.storageNotificationsEnabled,
       ZenogramNotificationCategory.transferProgress =>
         settings.storageNotificationsEnabled &&
-        settings.transferProgressNotificationsEnabled,
+            settings.transferProgressNotificationsEnabled,
     };
   }
 }

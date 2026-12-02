@@ -2,10 +2,7 @@ import 'package:flutter/foundation.dart';
 
 @immutable
 class BusinessFeatureItem {
-  const BusinessFeatureItem({
-    required this.id,
-    required this.title,
-  });
+  const BusinessFeatureItem({required this.id, required this.title});
 
   final String id;
   final String title;

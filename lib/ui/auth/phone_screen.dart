@@ -27,15 +27,21 @@ class _PhoneScreenState extends State<PhoneScreen> {
   }
 
   Future<void> _submit() async {
-    final phone = _phoneController.text.trim().replaceAll(
-      RegExp(r'[^0-9]'),
-      '',
-    );
+    var phone = _phoneController.text.trim().replaceAll(RegExp(r'[^0-9]'), '');
     if (phone.isEmpty) {
       return;
     }
 
-    await _auth.submitPhoneNumber('+${_selectedCountry.phoneCode}$phone');
+    final countryCode = _selectedCountry.phoneCode;
+    while (phone.startsWith('00')) {
+      phone = phone.substring(2);
+    }
+    if (phone.startsWith(countryCode) &&
+        phone.length > countryCode.length + 4) {
+      phone = phone.substring(countryCode.length);
+    }
+
+    await _auth.submitPhoneNumber('+$countryCode$phone');
   }
 
   void _pickCountry() {

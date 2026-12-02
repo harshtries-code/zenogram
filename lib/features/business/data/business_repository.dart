@@ -34,9 +34,9 @@ class TelegramBusinessRepository implements BusinessRepository {
       'source': null,
     });
     _throwIfError(featuresResponse);
-    final features = td.BusinessFeatures.fromJson(featuresResponse).features
-        .map(_featureItemFromTd)
-        .toList(growable: false);
+    final features = td.BusinessFeatures.fromJson(
+      featuresResponse,
+    ).features.map(_featureItemFromTd).toList(growable: false);
 
     final linksResponse = await _bridge.request({
       '@type': 'getBusinessChatLinks',
@@ -53,7 +53,9 @@ class TelegramBusinessRepository implements BusinessRepository {
     });
     if (!_is404(botResponse)) {
       _throwIfError(botResponse);
-      connectedBot = _connectedBotFromTd(td.BusinessConnectedBot.fromJson(botResponse));
+      connectedBot = _connectedBotFromTd(
+        td.BusinessConnectedBot.fromJson(botResponse),
+      );
     }
 
     return BusinessOverview(
@@ -73,10 +75,7 @@ class TelegramBusinessRepository implements BusinessRepository {
       'link_info': {
         '@type': 'inputBusinessChatLink',
         'title': title.trim(),
-        'text': {
-          '@type': 'formattedText',
-          'text': draftText.trim(),
-        },
+        'text': {'@type': 'formattedText', 'text': draftText.trim()},
       },
     });
     _throwIfError(response);

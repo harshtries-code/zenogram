@@ -25,27 +25,42 @@ class DeviceCapabilityProfile {
     required EffectsLevel effectsLevel,
   }) {
     final media = MediaQuery.of(context);
-    final shortestSide = media.size.shortestSide;
-    final disableAnimations = media.disableAnimations;
-    final lowWidth = shortestSide < 380;
-    final desktop = !kIsWeb &&
+    final desktop =
+        !kIsWeb &&
         {
           TargetPlatform.windows,
           TargetPlatform.macOS,
           TargetPlatform.linux,
         }.contains(defaultTargetPlatform);
 
-    final tier = switch (effectsLevel) {
+    return forTier(
+      tierFor(
+        effectsLevel: effectsLevel,
+        disableAnimations: media.disableAnimations,
+        shortestSide: media.size.shortestSide,
+        desktop: desktop,
+      ),
+    );
+  }
+
+  static DeviceCapabilityTier tierFor({
+    required EffectsLevel effectsLevel,
+    required bool disableAnimations,
+    required double shortestSide,
+    required bool desktop,
+  }) {
+    return switch (effectsLevel) {
       EffectsLevel.reduced => DeviceCapabilityTier.low,
-      EffectsLevel.full => desktop
-          ? DeviceCapabilityTier.high
-          : DeviceCapabilityTier.standard,
-      EffectsLevel.auto when disableAnimations || lowWidth =>
+      EffectsLevel.full =>
+        desktop ? DeviceCapabilityTier.high : DeviceCapabilityTier.standard,
+      EffectsLevel.auto when disableAnimations || shortestSide < 380 =>
         DeviceCapabilityTier.low,
       EffectsLevel.auto when desktop => DeviceCapabilityTier.high,
       EffectsLevel.auto => DeviceCapabilityTier.standard,
     };
+  }
 
+  static DeviceCapabilityProfile forTier(DeviceCapabilityTier tier) {
     return switch (tier) {
       DeviceCapabilityTier.low => const DeviceCapabilityProfile(
         tier: DeviceCapabilityTier.low,

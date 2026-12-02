@@ -16,8 +16,8 @@ class BusinessController extends ChangeNotifier {
   BusinessController({
     required AuthController authController,
     required BusinessRepository repository,
-  })  : _authController = authController,
-        _repository = repository;
+  }) : _authController = authController,
+       _repository = repository;
 
   factory BusinessController.instance() {
     return _instance ??= BusinessController(
@@ -81,7 +81,8 @@ class BusinessController extends ChangeNotifier {
         } catch (error) {
           final message = error.toString();
           _errorMessage = message;
-          _status = message.contains('BUSINESS') ||
+          _status =
+              message.contains('BUSINESS') ||
                   message.contains('business') ||
                   message.contains('PREMIUM')
               ? BusinessStatus.unavailable

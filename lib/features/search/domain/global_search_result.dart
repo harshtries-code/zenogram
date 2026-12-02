@@ -16,10 +16,7 @@ enum GlobalSearchFilter {
 
 @immutable
 class GlobalMessageSearchHit {
-  const GlobalMessageSearchHit({
-    required this.chat,
-    required this.message,
-  });
+  const GlobalMessageSearchHit({required this.chat, required this.message});
 
   final ChatSummary chat;
   final ChatMessage message;

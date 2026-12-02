@@ -11,22 +11,16 @@ import 'package:zenogram/features/messages/data/message_repository.dart';
 import 'package:zenogram/features/messages/data/telegram_message_repository.dart';
 import 'package:zenogram/features/search/domain/global_search_result.dart';
 
-enum GlobalSearchStatus {
-  idle,
-  loading,
-  ready,
-  empty,
-  error,
-}
+enum GlobalSearchStatus { idle, loading, ready, empty, error }
 
 class GlobalSearchController extends ChangeNotifier {
   GlobalSearchController({
     required AuthController authController,
     required ChatRepository chatRepository,
     required MessageRepository messageRepository,
-  })  : _authController = authController,
-        _chatRepository = chatRepository,
-        _messageRepository = messageRepository;
+  }) : _authController = authController,
+       _chatRepository = chatRepository,
+       _messageRepository = messageRepository;
 
   factory GlobalSearchController.instance() {
     return _instance ??= GlobalSearchController(
@@ -59,7 +53,8 @@ class GlobalSearchController extends ChangeNotifier {
   String? get errorMessage => _errorMessage;
   bool get initialized => _initialized;
 
-  List<ChatSummary> get recentChats => _allChats.take(8).toList(growable: false);
+  List<ChatSummary> get recentChats =>
+      _allChats.take(8).toList(growable: false);
 
   Future<void> initialize() async {
     if (_initialized) {
@@ -148,38 +143,41 @@ class GlobalSearchController extends ChangeNotifier {
       final chatResults = switch (_filter) {
         GlobalSearchFilter.messages ||
         GlobalSearchFilter.media ||
-        GlobalSearchFilter.files =>
-          const <ChatSummary>[],
-        _ => _allChats
-            .where(
-              (chat) =>
-                  chat.title.toLowerCase().contains(normalized) ||
-                  chat.preview.toLowerCase().contains(normalized),
-            )
-            .take(12)
-            .toList(growable: false),
+        GlobalSearchFilter.files => const <ChatSummary>[],
+        _ =>
+          _allChats
+              .where(
+                (chat) =>
+                    chat.title.toLowerCase().contains(normalized) ||
+                    chat.preview.toLowerCase().contains(normalized),
+              )
+              .take(12)
+              .toList(growable: false),
       };
 
       final messageResults = switch (_filter) {
         GlobalSearchFilter.chats => const <GlobalMessageSearchHit>[],
-        _ => (await _messageRepository.searchMessages(
-            query: _query,
-            filter: _messageFilterForGlobalFilter(_filter),
-          ))
-            .map(
-              (message) => GlobalMessageSearchHit(
-                chat: _chatForMessage(message),
-                message: message,
-              ),
-            )
-            .toList(growable: false),
+        _ =>
+          (await _messageRepository.searchMessages(
+                query: _query,
+                filter: _messageFilterForGlobalFilter(_filter),
+              ))
+              .map(
+                (message) => GlobalMessageSearchHit(
+                  chat: _chatForMessage(message),
+                  message: message,
+                ),
+              )
+              .toList(growable: false),
       };
 
       _result = GlobalSearchResult(
         chatResults: chatResults,
         messageResults: messageResults,
       );
-      _status = _result.isEmpty ? GlobalSearchStatus.empty : GlobalSearchStatus.ready;
+      _status = _result.isEmpty
+          ? GlobalSearchStatus.empty
+          : GlobalSearchStatus.ready;
     } catch (error) {
       _errorMessage = error.toString();
       _status = GlobalSearchStatus.error;

@@ -7,52 +7,57 @@ import 'package:zenogram/features/accounts/data/account_session_store.dart';
 import 'package:zenogram/features/accounts/domain/account_session.dart';
 
 void main() {
-  test('account session controller restores persisted selection and updates sessions', () async {
-    final client = FakeTelegramClient();
-    final store = InMemoryAccountSessionStore(
-      persisted: const PersistedAccountSessions(
-        selectedAccountId: 2,
-        cachedSessions: [
-          AccountSession(
-            accountId: 2,
-            displayName: 'Harsh',
-            isPremium: true,
-            isSelected: false,
-          ),
-        ],
-      ),
-    );
-    final controller = AccountSessionController(
-      telegramClient: client,
-      store: store,
-    );
+  test(
+    'account session controller restores persisted selection and updates sessions',
+    () async {
+      final client = FakeTelegramClient();
+      final store = InMemoryAccountSessionStore(
+        persisted: const PersistedAccountSessions(
+          selectedAccountId: 2,
+          cachedSessions: [
+            AccountSession(
+              accountId: 2,
+              displayName: 'Harsh',
+              isPremium: true,
+              isSelected: false,
+            ),
+          ],
+        ),
+      );
+      final controller = AccountSessionController(
+        telegramClient: client,
+        store: store,
+      );
 
-    await controller.initialize();
-    expect(controller.selectedAccountId, 2);
-    expect(controller.sessions.single.isSelected, isTrue);
+      await controller.initialize();
+      expect(controller.selectedAccountId, 2);
+      expect(controller.sessions.single.isSelected, isTrue);
 
-    client.pushSessions(const [
-      TelegramSessionSummary(
-        accountId: 2,
-        displayName: 'Harsh',
-        isPremium: true,
-      ),
-      TelegramSessionSummary(
-        accountId: 7,
-        displayName: 'Work',
-        isPremium: false,
-      ),
-    ]);
+      client.pushSessions(const [
+        TelegramSessionSummary(
+          accountId: 2,
+          displayName: 'Harsh',
+          isPremium: true,
+        ),
+        TelegramSessionSummary(
+          accountId: 7,
+          displayName: 'Work',
+          isPremium: false,
+        ),
+      ]);
 
-    await Future<void>.delayed(Duration.zero);
+      await Future<void>.delayed(Duration.zero);
 
-    expect(controller.sessions.length, 2);
-    expect(
-      controller.sessions.firstWhere((session) => session.accountId == 2).isSelected,
-      isTrue,
-    );
-    expect(store.savedSelectedAccountId, 2);
-  });
+      expect(controller.sessions.length, 2);
+      expect(
+        controller.sessions
+            .firstWhere((session) => session.accountId == 2)
+            .isSelected,
+        isTrue,
+      );
+      expect(store.savedSelectedAccountId, 2);
+    },
+  );
 
   test('account session controller can switch selected account', () async {
     final client = FakeTelegramClient();
@@ -81,7 +86,9 @@ void main() {
 
     expect(controller.selectedAccountId, 5);
     expect(
-      controller.sessions.firstWhere((session) => session.accountId == 5).isSelected,
+      controller.sessions
+          .firstWhere((session) => session.accountId == 5)
+          .isSelected,
       isTrue,
     );
     expect(store.savedSelectedAccountId, 5);
@@ -139,6 +146,25 @@ class FakeTelegramClient implements TelegramClient {
   @override
   Future<void> logout({required int accountId}) async {}
 
+  @override
+  Future<void> setChatPinned(int chatId, bool pinned) async {}
+
+  @override
+  Future<void> setChatMuted(int chatId, bool muted) async {}
+
+  @override
+  Future<void> setChatArchived(int chatId, bool archived) async {}
+
+  @override
+  Future<TelegramChatSummary?> resolvePublicChat(String username) async => null;
+
+  @override
+  Future<TelegramChatSummary?> importContact({
+    required String phoneNumber,
+    required String firstName,
+    required String lastName,
+  }) async => null;
+
   void pushSessions(List<TelegramSessionSummary> sessions) {
     currentSessionsValue = sessions;
     _sessions.add(sessions);
@@ -159,13 +185,13 @@ class FakeTelegramClient implements TelegramClient {
 
 class InMemoryAccountSessionStore implements AccountSessionStore {
   InMemoryAccountSessionStore({required PersistedAccountSessions persisted})
-      : _persisted = persisted;
+    : _persisted = persisted;
 
   InMemoryAccountSessionStore.empty()
-      : _persisted = const PersistedAccountSessions(
-          selectedAccountId: null,
-          cachedSessions: [],
-        );
+    : _persisted = const PersistedAccountSessions(
+        selectedAccountId: null,
+        cachedSessions: [],
+      );
 
   PersistedAccountSessions _persisted;
   int? savedSelectedAccountId;

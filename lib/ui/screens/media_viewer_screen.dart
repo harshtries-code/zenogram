@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:video_player/video_player.dart';
 import 'package:zenogram/features/messages/domain/chat_message.dart';
+import 'package:zenogram/ui/common/frosted_app_bar.dart';
 
 class MediaViewerScreen extends StatefulWidget {
   const MediaViewerScreen({super.key, required this.message});
@@ -17,11 +18,15 @@ class _MediaViewerScreenState extends State<MediaViewerScreen> {
   VideoPlayerController? _videoController;
   Future<void>? _initializeVideo;
 
+  bool get _isVideo => widget.message.hasVideo || widget.message.hasVideoNote;
+
   @override
   void initState() {
     super.initState();
-    if (widget.message.hasVideo && widget.message.mediaLocalPath != null) {
-      _videoController = VideoPlayerController.file(File(widget.message.mediaLocalPath!));
+    if (_isVideo && widget.message.mediaLocalPath != null) {
+      _videoController = VideoPlayerController.file(
+        File(widget.message.mediaLocalPath!),
+      );
       _initializeVideo = _videoController!.initialize();
     }
   }
@@ -37,8 +42,8 @@ class _MediaViewerScreenState extends State<MediaViewerScreen> {
     final mediaPath = widget.message.mediaLocalPath;
     return Scaffold(
       backgroundColor: Colors.black,
-      appBar: AppBar(
-        backgroundColor: Colors.black,
+      appBar: FrostedAppBar(
+        tint: Colors.black,
         foregroundColor: Colors.white,
         title: Text(
           widget.message.mediaFileName ?? 'Media',
@@ -57,18 +62,18 @@ class _MediaViewerScreenState extends State<MediaViewerScreen> {
                 ),
               ),
             )
-          : widget.message.hasVideo
-              ? _VideoSurface(
-                  controller: _videoController,
-                  initializeVideo: _initializeVideo,
-                )
-              : Center(
-                  child: InteractiveViewer(
-                    minScale: 0.8,
-                    maxScale: 4,
-                    child: Image.file(File(mediaPath), fit: BoxFit.contain),
-                  ),
-                ),
+          : _isVideo
+          ? _VideoSurface(
+              controller: _videoController,
+              initializeVideo: _initializeVideo,
+            )
+          : Center(
+              child: InteractiveViewer(
+                minScale: 0.8,
+                maxScale: 4,
+                child: Image.file(File(mediaPath), fit: BoxFit.contain),
+              ),
+            ),
     );
   }
 }
@@ -103,6 +108,14 @@ class _VideoSurfaceState extends State<_VideoSurface> {
     return FutureBuilder<void>(
       future: initializeVideo,
       builder: (context, snapshot) {
+        if (snapshot.hasError) {
+          return const Center(
+            child: Text(
+              'This video could not be played.',
+              style: TextStyle(color: Colors.white70),
+            ),
+          );
+        }
         if (snapshot.connectionState != ConnectionState.done) {
           return const Center(child: CircularProgressIndicator());
         }
@@ -129,7 +142,9 @@ class _VideoSurfaceState extends State<_VideoSurface> {
                   });
                 },
                 icon: Icon(
-                  controller.value.isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded,
+                  controller.value.isPlaying
+                      ? Icons.pause_rounded
+                      : Icons.play_arrow_rounded,
                 ),
                 label: Text(controller.value.isPlaying ? 'Pause' : 'Play'),
               ),

@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:zenogram/ui/common/frosted_app_bar.dart';
+import 'package:zenogram/ui/common/glass_sheet.dart';
 import 'package:zenogram/core/theme/app_theme.dart';
 import 'package:zenogram/features/devices/application/linked_devices_controller.dart';
 import 'package:zenogram/features/devices/domain/connected_website.dart';
@@ -14,7 +16,8 @@ class LinkedDevicesScreen extends StatefulWidget {
 class _LinkedDevicesScreenState extends State<LinkedDevicesScreen> {
   static const _ttlOptions = [7, 30, 90, 180, 365];
 
-  final LinkedDevicesController _controller = LinkedDevicesController.instance();
+  final LinkedDevicesController _controller =
+      LinkedDevicesController.instance();
 
   @override
   void initState() {
@@ -30,13 +33,14 @@ class _LinkedDevicesScreenState extends State<LinkedDevicesScreen> {
       builder: (context, _) {
         return Scaffold(
           backgroundColor: ext.windowBgGrey,
-          appBar: AppBar(
-            backgroundColor: ext.appBarBg,
+          appBar: FrostedAppBar(
             title: const Text('Linked Devices'),
             actions: [
               if (_controller.devices.any((device) => !device.isCurrent))
                 TextButton(
-                  onPressed: _controller.isBusy ? null : _confirmTerminateAllOthers,
+                  onPressed: _controller.isBusy
+                      ? null
+                      : _confirmTerminateAllOthers,
                   child: const Text('End Others'),
                 ),
             ],
@@ -83,7 +87,9 @@ class _LinkedDevicesScreenState extends State<LinkedDevicesScreen> {
                             ? null
                             : (selected) {
                                 if (selected) {
-                                  _controller.updateInactiveSessionTtlDays(days);
+                                  _controller.updateInactiveSessionTtlDays(
+                                    days,
+                                  );
                                 }
                               },
                       ),
@@ -111,15 +117,16 @@ class _LinkedDevicesScreenState extends State<LinkedDevicesScreen> {
                             device: device,
                             ext: ext,
                             busy: _controller.isBusy,
-                            onToggleCalls: (value) => _controller.toggleAcceptCalls(
-                              device: device,
-                              canAcceptCalls: value,
-                            ),
+                            onToggleCalls: (value) =>
+                                _controller.toggleAcceptCalls(
+                                  device: device,
+                                  canAcceptCalls: value,
+                                ),
                             onToggleSecretChats: (value) =>
                                 _controller.toggleAcceptSecretChats(
-                              device: device,
-                              canAcceptSecretChats: value,
-                            ),
+                                  device: device,
+                                  canAcceptSecretChats: value,
+                                ),
                             onTerminate: device.isCurrent
                                 ? null
                                 : () => _confirmTerminate(device),
@@ -147,7 +154,8 @@ class _LinkedDevicesScreenState extends State<LinkedDevicesScreen> {
                             website: website,
                             ext: ext,
                             busy: _controller.isBusy,
-                            onDisconnect: () => _confirmDisconnectWebsite(website),
+                            onDisconnect: () =>
+                                _confirmDisconnectWebsite(website),
                           ),
                         ),
                       )
@@ -178,7 +186,7 @@ class _LinkedDevicesScreenState extends State<LinkedDevicesScreen> {
   }
 
   Future<void> _confirmTerminate(LinkedDevice device) async {
-    final confirmed = await showDialog<bool>(
+    final confirmed = await showGlassDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('End device session'),
@@ -203,7 +211,7 @@ class _LinkedDevicesScreenState extends State<LinkedDevicesScreen> {
   }
 
   Future<void> _confirmTerminateAllOthers() async {
-    final confirmed = await showDialog<bool>(
+    final confirmed = await showGlassDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('End all other sessions'),
@@ -228,11 +236,13 @@ class _LinkedDevicesScreenState extends State<LinkedDevicesScreen> {
   }
 
   Future<void> _confirmDisconnectWebsite(ConnectedWebsite website) async {
-    final confirmed = await showDialog<bool>(
+    final confirmed = await showGlassDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('Disconnect website'),
-        content: Text('Disconnect Telegram Login from ${website.displayTitle}?'),
+        content: Text(
+          'Disconnect Telegram Login from ${website.displayTitle}?',
+        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(context).pop(false),
@@ -350,17 +360,17 @@ class _DeviceCard extends StatelessWidget {
                     ),
                     Text(
                       device.displaySubtitle,
-                      style: TextStyle(
-                        fontSize: 13,
-                        color: ext.textSecondary,
-                      ),
+                      style: TextStyle(fontSize: 13, color: ext.textSecondary),
                     ),
                   ],
                 ),
               ),
               if (device.isCurrent)
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 5,
+                  ),
                   decoration: BoxDecoration(
                     color: ext.accentPrimary.withValues(alpha: 0.12),
                     borderRadius: BorderRadius.circular(99),
@@ -481,10 +491,7 @@ class _WebsiteCard extends StatelessWidget {
                     ),
                     Text(
                       website.displaySubtitle,
-                      style: TextStyle(
-                        fontSize: 13,
-                        color: ext.textSecondary,
-                      ),
+                      style: TextStyle(fontSize: 13, color: ext.textSecondary),
                     ),
                   ],
                 ),

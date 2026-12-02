@@ -63,16 +63,16 @@ class LinkedDevice {
       isOfficialApplication:
           isOfficialApplication ?? this.isOfficialApplication,
       canAcceptCalls: canAcceptCalls ?? this.canAcceptCalls,
-      canAcceptSecretChats:
-          canAcceptSecretChats ?? this.canAcceptSecretChats,
+      canAcceptSecretChats: canAcceptSecretChats ?? this.canAcceptSecretChats,
       lastActiveDate: lastActiveDate ?? this.lastActiveDate,
       loginDate: loginDate ?? this.loginDate,
     );
   }
 
   String get displayTitle {
-    final name =
-        applicationName.trim().isEmpty ? 'Session' : applicationName.trim();
+    final name = applicationName.trim().isEmpty
+        ? 'Session'
+        : applicationName.trim();
     final version = applicationVersion.trim();
     return version.isEmpty ? name : '$name $version';
   }

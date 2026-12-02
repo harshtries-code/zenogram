@@ -19,5 +19,6 @@ class TelegramServiceLocator {
 
   TelegramClient get client => runtime.client;
 
-  TdlibBridge? get tdlibBridge => runtime.bridge.hasDelegate ? runtime.bridge : null;
+  TdlibBridge? get tdlibBridge =>
+      runtime.bridge.hasDelegate ? runtime.bridge : null;
 }

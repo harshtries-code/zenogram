@@ -1,25 +1,78 @@
 import 'dart:async';
 
 import 'package:handy_tdlib/handy_tdlib.dart' as td;
+import 'package:zenogram/core/collections/bounded_cache.dart';
 import 'package:zenogram/core/telegram/tdlib_bridge.dart';
 import 'package:zenogram/core/telegram/telegram_client.dart';
 import 'package:zenogram/core/telegram/telegram_service_locator.dart';
 import 'package:zenogram/features/chats/domain/chat_summary.dart';
+import 'package:zenogram/features/privacy/domain/blocked_user.dart';
+import 'package:zenogram/features/stories/domain/story_interactions.dart';
 import 'package:zenogram/features/stories/domain/story_models.dart';
+import 'package:zenogram/features/stories/domain/story_privacy.dart';
+import 'package:zenogram/features/stories/domain/story_repost.dart';
+import 'package:zenogram/features/stories/domain/story_stealth.dart';
 
 abstract class StoriesRepository {
   List<StoryPreview> get currentPreviews;
   Stream<List<StoryPreview>> watchPreviews();
+  StoryStealthState get currentStealth;
+  Stream<StoryStealthState> watchStealth();
+  Future<StoryStealthState> refreshStealth();
+  Future<void> activateStealth();
   Future<void> refreshForChats(Iterable<ChatSummary> chats);
   Future<StoryDetail?> loadStory({
     required int senderChatId,
     required int storyId,
   });
   Future<void> downloadStoryMedia(StoryDetail story);
+  Future<void> postStory({
+    required String filePath,
+    required bool isVideo,
+    required int videoDurationSeconds,
+    required String caption,
+    required StoryPrivacy privacy,
+  });
+  Future<void> repostStory({
+    required StoryDetail story,
+    required StoryPrivacy privacy,
+  });
+  Future<StoryArchivePage> loadOwnArchive({int fromStoryId = 0});
+  Future<void> deleteStory({required int senderChatId, required int storyId});
+  Future<void> setStoryPrivacy({
+    required int storyId,
+    required StoryPrivacy privacy,
+  });
+  Future<StoryViewersPage> storyViewers({required int storyId, String offset});
+  Future<void> editStoryCaption({
+    required int senderChatId,
+    required int storyId,
+    required String caption,
+  });
+  Future<void> setStoryPostedToChatPage({
+    required int senderChatId,
+    required int storyId,
+    required bool posted,
+  });
+}
+
+/// One page of the account's story archive.
+class StoryArchivePage {
+  const StoryArchivePage({
+    required this.senderChatId,
+    required this.stories,
+    required this.hasMore,
+  });
+
+  /// Chat id that owns these stories (for viewer/delete calls).
+  final int senderChatId;
+  final List<StoryDetail> stories;
+  final bool hasMore;
 }
 
 class TelegramStoriesRepository implements StoriesRepository {
-  TelegramStoriesRepository._({required TdlibBridge bridge}) : _bridge = bridge {
+  TelegramStoriesRepository._({required TdlibBridge bridge})
+    : _bridge = bridge {
     _updatesSubscription = _bridge.updates.listen(_handleUpdate);
     TelegramServiceLocator.instance.runtime.addListener(_handleRuntimeChanged);
   }
@@ -38,8 +91,14 @@ class TelegramStoriesRepository implements StoriesRepository {
   final StreamController<List<StoryPreview>> _previewsController =
       StreamController<List<StoryPreview>>.broadcast();
   final Map<int, _ChatStoryState> _storiesByChat = {};
-  final Map<String, StoryDetail> _detailCache = {};
+  final StreamController<StoryStealthState> _stealthController =
+      StreamController<StoryStealthState>.broadcast();
+  StoryStealthState _stealth = const StoryStealthState.unknown();
+
+  /// Recently viewed stories. Bounded: evicted details reload on demand.
+  final BoundedCache<String, StoryDetail> _detailCache = BoundedCache(50);
   final Map<int, _ChatMeta> _chatMeta = {};
+  int? _savedMessagesChatId;
   StreamSubscription<Map<String, dynamic>>? _updatesSubscription;
 
   @override
@@ -49,6 +108,33 @@ class TelegramStoriesRepository implements StoriesRepository {
   Stream<List<StoryPreview>> watchPreviews() async* {
     yield currentPreviews;
     yield* _previewsController.stream;
+  }
+
+  @override
+  StoryStealthState get currentStealth => _stealth;
+
+  @override
+  Stream<StoryStealthState> watchStealth() async* {
+    yield currentStealth;
+    yield* _stealthController.stream;
+  }
+
+  @override
+  Future<StoryStealthState> refreshStealth() async {
+    final response = await _bridge.request({'@type': 'getStoryStealthMode'});
+    _throwIfError(response);
+    _stealth = parseStealthState(response);
+    _stealthController.add(_stealth);
+    return _stealth;
+  }
+
+  @override
+  Future<void> activateStealth() async {
+    final response = await _bridge.request({
+      '@type': 'activateStoryStealthMode',
+    });
+    _throwIfError(response);
+    await refreshStealth();
   }
 
   @override
@@ -123,17 +209,257 @@ class TelegramStoriesRepository implements StoriesRepository {
     });
   }
 
+  @override
+  Future<void> postStory({
+    required String filePath,
+    required bool isVideo,
+    required int videoDurationSeconds,
+    required String caption,
+    required StoryPrivacy privacy,
+  }) async {
+    final chatId = await _ensureSavedMessagesChatId();
+    final normalizedCaption = caption.trim();
+    final response = await _bridge.request({
+      '@type': 'sendStory',
+      'chat_id': chatId,
+      'content': isVideo
+          ? {
+              '@type': 'inputStoryContentVideo',
+              'video': {'@type': 'inputFileLocal', 'path': filePath},
+              'added_sticker_file_ids': const [],
+              'duration': videoDurationSeconds,
+              'cover_frame_timestamp': 0.0,
+              'is_animation': false,
+            }
+          : {
+              '@type': 'inputStoryContentPhoto',
+              'photo': {'@type': 'inputFileLocal', 'path': filePath},
+              'added_sticker_file_ids': const [],
+            },
+      'caption': normalizedCaption.isEmpty
+          ? null
+          : {
+              '@type': 'formattedText',
+              'text': normalizedCaption,
+              'entities': const [],
+            },
+      'privacy_settings': privacy.toJson(),
+      'active_period': 86400,
+      'is_posted_to_chat_page': false,
+      'protect_content': false,
+    }, timeout: const Duration(minutes: 5));
+    _throwIfError(response);
+  }
+
+  @override
+  Future<void> repostStory({
+    required StoryDetail story,
+    required StoryPrivacy privacy,
+  }) async {
+    final draft = StoryRepostDraft.fromStory(story);
+    final chatId = await _ensureSavedMessagesChatId();
+    final response = await _bridge.request({
+      '@type': 'sendStory',
+      'chat_id': chatId,
+      'content': draft.content,
+      'privacy_settings': privacy.toJson(),
+      'active_period': 86400,
+      'from_story_full_id': draft.fromStory,
+      'is_posted_to_chat_page': false,
+      'protect_content': false,
+    }, timeout: const Duration(minutes: 5));
+    _throwIfError(response);
+  }
+
+  @override
+  Future<StoryArchivePage> loadOwnArchive({int fromStoryId = 0}) async {
+    final chatId = await _ensureSavedMessagesChatId();
+    final response = await _bridge.request({
+      '@type': 'getChatArchivedStories',
+      'chat_id': chatId,
+      'from_story_id': fromStoryId,
+      'limit': 50,
+    });
+    _throwIfError(response);
+    final stories = td.Stories.fromJson(response);
+    final details = <StoryDetail>[];
+    for (final story in stories.stories) {
+      final detail = _storyDetailFromTd(story);
+      if (detail != null) {
+        details.add(detail);
+      }
+    }
+    return StoryArchivePage(
+      senderChatId: chatId,
+      stories: details,
+      hasMore: details.length >= 50,
+    );
+  }
+
+  @override
+  Future<void> deleteStory({
+    required int senderChatId,
+    required int storyId,
+  }) async {
+    final response = await _bridge.request({
+      '@type': 'deleteStory',
+      'story_sender_chat_id': senderChatId,
+      'story_id': storyId,
+    });
+    _throwIfError(response);
+    _detailCache.remove(_storyCacheKey(senderChatId, storyId));
+  }
+
+  @override
+  Future<void> setStoryPrivacy({
+    required int storyId,
+    required StoryPrivacy privacy,
+  }) async {
+    final response = await _bridge.request({
+      '@type': 'setStoryPrivacySettings',
+      'story_id': storyId,
+      'privacy_settings': privacy.toJson(),
+    });
+    _throwIfError(response);
+  }
+
+  @override
+  Future<StoryViewersPage> storyViewers({
+    required int storyId,
+    String offset = '',
+  }) async {
+    final response = await _bridge.request({
+      '@type': 'getStoryInteractions',
+      'story_id': storyId,
+      'query': '',
+      'only_contacts': false,
+      'prefer_forwards': false,
+      'prefer_with_reaction': false,
+      'offset': offset,
+      'limit': 50,
+    });
+    _throwIfError(response);
+    final page = parseStoryInteractions(response);
+    final names = await Future.wait([
+      for (final row in page.entries) _actorName(row),
+    ]);
+    return StoryViewersPage(
+      viewers: [
+        for (var index = 0; index < page.entries.length; index++)
+          StoryViewerEntry(
+            displayName: names[index],
+            isChat: page.entries[index].chatId != null,
+            dateSeconds: page.entries[index].dateSeconds,
+            actionLabel: page.entries[index].actionLabel,
+          ),
+      ],
+      totalCount: page.totalCount,
+      nextOffset: page.nextOffset,
+    );
+  }
+
+  @override
+  Future<void> editStoryCaption({
+    required int senderChatId,
+    required int storyId,
+    required String caption,
+  }) async {
+    final response = await _bridge.request({
+      '@type': 'editStory',
+      'story_sender_chat_id': senderChatId,
+      'story_id': storyId,
+      'caption': {
+        '@type': 'formattedText',
+        'text': caption,
+        'entities': const [],
+      },
+    });
+    _throwIfError(response);
+  }
+
+  @override
+  Future<void> setStoryPostedToChatPage({
+    required int senderChatId,
+    required int storyId,
+    required bool posted,
+  }) async {
+    final response = await _bridge.request({
+      '@type': 'toggleStoryIsPostedToChatPage',
+      'story_sender_chat_id': senderChatId,
+      'story_id': storyId,
+      'is_posted_to_chat_page': posted,
+    });
+    _throwIfError(response);
+  }
+
+  Future<String> _actorName(StoryInteractionRow row) async {
+    try {
+      if (row.chatId != null) {
+        final chat = await _bridge.request({
+          '@type': 'getChat',
+          'chat_id': row.chatId,
+        });
+        if (chat['@type'] != 'error') {
+          final title = (chat['title'] as String?)?.trim() ?? '';
+          if (title.isNotEmpty) {
+            return title;
+          }
+        }
+        return 'Channel';
+      }
+      if (row.userId != null) {
+        final user = await _bridge.request({
+          '@type': 'getUser',
+          'user_id': row.userId,
+        });
+        if (user['@type'] != 'error') {
+          return displayNameForUser(user);
+        }
+      }
+    } on Object {
+      // Fall through to the placeholder below.
+    }
+    return 'Telegram user';
+  }
+
+  Future<int> _ensureSavedMessagesChatId() async {
+    final cached = _savedMessagesChatId;
+    if (cached != null) {
+      return cached;
+    }
+    final me = await _bridge.request({'@type': 'getMe'});
+    _throwIfError(me);
+    final userId = me['id'] as int?;
+    if (userId == null) {
+      throw StateError('TDLib did not return the current Telegram user id.');
+    }
+    final chatResponse = await _bridge.request({
+      '@type': 'createPrivateChat',
+      'user_id': userId,
+      'force': false,
+    });
+    _throwIfError(chatResponse);
+    final chatId = chatResponse['id'] as int?;
+    if (chatId == null) {
+      throw StateError('TDLib did not return the Saved Messages chat id.');
+    }
+    _savedMessagesChatId = chatId;
+    return chatId;
+  }
+
   void _handleUpdate(Map<String, dynamic> update) {
     final type = update['@type'] as String?;
     switch (type) {
       case 'updateChatActiveStories':
-        final activeStories =
-            td.ChatActiveStories.fromJson(update['active_stories']);
+        final activeStories = td.ChatActiveStories.fromJson(
+          update['active_stories'],
+        );
         if (activeStories.stories.isEmpty || activeStories.order == 0) {
           _storiesByChat.remove(activeStories.chatId);
         } else {
-          _storiesByChat[activeStories.chatId] =
-              _ChatStoryState.fromTd(activeStories);
+          _storiesByChat[activeStories.chatId] = _ChatStoryState.fromTd(
+            activeStories,
+          );
         }
         _emitPreviews();
         break;
@@ -155,7 +481,9 @@ class TelegramStoriesRepository implements StoriesRepository {
         if (state == null) {
           return;
         }
-        final nextStoryIds = state.storyIds.where((id) => id != storyId).toList();
+        final nextStoryIds = state.storyIds
+            .where((id) => id != storyId)
+            .toList();
         if (nextStoryIds.isEmpty) {
           _storiesByChat.remove(senderChatId);
         } else {
@@ -165,6 +493,10 @@ class TelegramStoriesRepository implements StoriesRepository {
         break;
       case 'updateFile':
         _handleFileUpdate(update['file'] as Map<String, dynamic>?);
+        break;
+      case 'updateStoryStealthMode':
+        _stealth = parseStealthState(update);
+        _stealthController.add(_stealth);
         break;
     }
   }
@@ -193,6 +525,7 @@ class TelegramStoriesRepository implements StoriesRepository {
           caption: entry.value.caption,
           mediaFileId: entry.value.mediaFileId,
           mediaPath: localPath,
+          videoDurationSeconds: entry.value.videoDurationSeconds,
           isPostedToChatPage: entry.value.isPostedToChatPage,
           canReply: entry.value.canReply,
           canGetStatistics: entry.value.canGetStatistics,
@@ -229,7 +562,9 @@ class TelegramStoriesRepository implements StoriesRepository {
           return StoryPreview(
             senderChatId: entry.key,
             senderTitle: meta?.title ?? 'Stories',
-            senderAvatarLabel: meta?.avatarLabel ?? _avatarLabelForTitle(meta?.title ?? 'Stories'),
+            senderAvatarLabel:
+                meta?.avatarLabel ??
+                _avatarLabelForTitle(meta?.title ?? 'Stories'),
             latestStoryId: entry.value.storyIds.last,
             unreadCount: entry.value.storyIds
                 .where((storyId) => storyId > entry.value.maxReadStoryId)
@@ -249,8 +584,8 @@ class TelegramStoriesRepository implements StoriesRepository {
       final selected = content.photo.sizes.isEmpty
           ? null
           : content.photo.sizes.reduce(
-              (left, right) => (left.width * left.height) >=
-                      (right.width * right.height)
+              (left, right) =>
+                  (left.width * left.height) >= (right.width * right.height)
                   ? left
                   : right,
             );
@@ -278,6 +613,7 @@ class TelegramStoriesRepository implements StoriesRepository {
         caption: caption,
         mediaFileId: content.video.video.id,
         mediaPath: _completedPath(content.video.video),
+        videoDurationSeconds: content.video.duration.ceil(),
         isPostedToChatPage: story.isPostedToChatPage,
         canReply: story.canBeReplied,
         canGetStatistics: story.canGetStatistics,
@@ -341,15 +677,20 @@ class TelegramStoriesRepository implements StoriesRepository {
   }
 
   void dispose() {
-    TelegramServiceLocator.instance.runtime.removeListener(_handleRuntimeChanged);
+    TelegramServiceLocator.instance.runtime.removeListener(
+      _handleRuntimeChanged,
+    );
     _updatesSubscription?.cancel();
     _previewsController.close();
+    _stealthController.close();
   }
 
   void _handleRuntimeChanged() {
     _storiesByChat.clear();
     _detailCache.clear();
     _chatMeta.clear();
+    _stealth = const StoryStealthState.unknown();
+    _stealthController.add(_stealth);
     _emitPreviews();
   }
 }
@@ -372,9 +713,28 @@ class UnsupportedStoriesRepository implements StoriesRepository {
   }
 
   @override
+  Future<void> postStory({
+    required String filePath,
+    required bool isVideo,
+    required int videoDurationSeconds,
+    required String caption,
+    required StoryPrivacy privacy,
+  }) async {
+    throw UnsupportedError('Stories are not available on this platform.');
+  }
+
+  @override
   Future<StoryDetail?> loadStory({
     required int senderChatId,
     required int storyId,
+  }) async {
+    throw UnsupportedError('Stories are not available on this platform.');
+  }
+
+  @override
+  Future<void> repostStory({
+    required StoryDetail story,
+    required StoryPrivacy privacy,
   }) async {
     throw UnsupportedError('Stories are not available on this platform.');
   }
@@ -386,6 +746,69 @@ class UnsupportedStoriesRepository implements StoriesRepository {
 
   @override
   Stream<List<StoryPreview>> watchPreviews() => const Stream.empty();
+
+  @override
+  StoryStealthState get currentStealth => const StoryStealthState.unknown();
+
+  @override
+  Stream<StoryStealthState> watchStealth() => const Stream.empty();
+
+  @override
+  Future<StoryStealthState> refreshStealth() async {
+    throw UnsupportedError('Stories are not available on this platform.');
+  }
+
+  @override
+  Future<void> activateStealth() async {
+    throw UnsupportedError('Stories are not available on this platform.');
+  }
+
+  @override
+  Future<StoryArchivePage> loadOwnArchive({int fromStoryId = 0}) async {
+    throw UnsupportedError('Stories are not available on this platform.');
+  }
+
+  @override
+  Future<void> deleteStory({
+    required int senderChatId,
+    required int storyId,
+  }) async {
+    throw UnsupportedError('Stories are not available on this platform.');
+  }
+
+  @override
+  Future<void> setStoryPrivacy({
+    required int storyId,
+    required StoryPrivacy privacy,
+  }) async {
+    throw UnsupportedError('Stories are not available on this platform.');
+  }
+
+  @override
+  Future<StoryViewersPage> storyViewers({
+    required int storyId,
+    String offset = '',
+  }) async {
+    throw UnsupportedError('Stories are not available on this platform.');
+  }
+
+  @override
+  Future<void> editStoryCaption({
+    required int senderChatId,
+    required int storyId,
+    required String caption,
+  }) async {
+    throw UnsupportedError('Stories are not available on this platform.');
+  }
+
+  @override
+  Future<void> setStoryPostedToChatPage({
+    required int senderChatId,
+    required int storyId,
+    required bool posted,
+  }) async {
+    throw UnsupportedError('Stories are not available on this platform.');
+  }
 }
 
 class _ChatStoryState {
@@ -399,7 +822,9 @@ class _ChatStoryState {
     return _ChatStoryState(
       order: stories.order,
       maxReadStoryId: stories.maxReadStoryId,
-      storyIds: stories.stories.map((story) => story.storyId).toList(growable: false),
+      storyIds: stories.stories
+          .map((story) => story.storyId)
+          .toList(growable: false),
     );
   }
 
@@ -421,10 +846,7 @@ class _ChatStoryState {
 }
 
 class _ChatMeta {
-  const _ChatMeta({
-    required this.title,
-    required this.avatarLabel,
-  });
+  const _ChatMeta({required this.title, required this.avatarLabel});
 
   final String title;
   final String avatarLabel;

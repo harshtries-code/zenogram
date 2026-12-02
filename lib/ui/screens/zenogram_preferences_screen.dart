@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:zenogram/core/settings/app_settings.dart';
 import 'package:zenogram/core/settings/app_settings_controller.dart';
 import 'package:zenogram/core/theme/app_theme.dart';
+import 'package:zenogram/ui/common/frosted_app_bar.dart';
 import 'package:zenogram/ui/screens/appearance_screen.dart';
 
 class ZenogramPreferencesScreen extends StatelessWidget {
@@ -18,10 +19,7 @@ class ZenogramPreferencesScreen extends StatelessWidget {
         final settings = controller.settings;
         return Scaffold(
           backgroundColor: ext.windowBgGrey,
-          appBar: AppBar(
-            backgroundColor: ext.appBarBg,
-            title: const Text('Zenogram Preferences'),
-          ),
+          appBar: FrostedAppBar(title: const Text('Zenogram Preferences')),
           body: ListView(
             physics: const AlwaysScrollableScrollPhysics(
               parent: ClampingScrollPhysics(),

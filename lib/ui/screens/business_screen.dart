@@ -1,5 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:zenogram/ui/common/frosted_app_bar.dart';
+import 'package:zenogram/ui/common/glass_sheet.dart';
 import 'package:flutter/services.dart';
+import 'package:zenogram/core/errors/presentable_error.dart';
 import 'package:zenogram/core/theme/app_theme.dart';
 import 'package:zenogram/features/business/application/business_controller.dart';
 import 'package:zenogram/features/business/domain/business_models.dart';
@@ -28,8 +31,7 @@ class _BusinessScreenState extends State<BusinessScreen> {
       builder: (context, _) {
         return Scaffold(
           backgroundColor: ext.windowBgGrey,
-          appBar: AppBar(
-            backgroundColor: ext.appBarBg,
+          appBar: FrostedAppBar(
             title: const Text('Business'),
             actions: [
               IconButton(
@@ -44,82 +46,89 @@ class _BusinessScreenState extends State<BusinessScreen> {
               BusinessStatus.loading || BusinessStatus.bootstrapping =>
                 const Center(child: CircularProgressIndicator()),
               BusinessStatus.signedOut => _BusinessStateView(
-                  ext: ext,
-                  title: 'Sign in to manage business features',
-                  message: 'Business surfaces are tied to the active Telegram account.',
-                ),
+                ext: ext,
+                title: 'Sign in to manage business features',
+                message:
+                    'Business surfaces are tied to the active Telegram account.',
+              ),
               BusinessStatus.unavailable => _BusinessStateView(
-                  ext: ext,
-                  title: 'Business unavailable',
-                  message: _controller.errorMessage ??
-                      'The current account does not expose Telegram Business features.',
-                ),
+                ext: ext,
+                title: 'Business unavailable',
+                message: _controller.errorMessage == null
+                    ? 'The current account does not expose Telegram Business features.'
+                    : presentableError(_controller.errorMessage!),
+              ),
               BusinessStatus.error => _BusinessStateView(
-                  ext: ext,
-                  title: 'Business load failed',
-                  message: _controller.errorMessage ?? 'An unknown error occurred.',
-                ),
+                ext: ext,
+                title: 'Business load failed',
+                message: _controller.errorMessage == null
+                    ? 'An unknown error occurred.'
+                    : presentableError(_controller.errorMessage!),
+              ),
               BusinessStatus.ready => ListView(
-                  padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
-                  children: [
-                    _SectionCard(
-                      ext: ext,
-                      title: 'Available Features',
-                      child: Wrap(
-                        spacing: 8,
-                        runSpacing: 8,
-                        children: _controller.features
-                            .map((feature) => _FeaturePill(ext: ext, feature: feature))
-                            .toList(growable: false),
-                      ),
+                padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
+                children: [
+                  _SectionCard(
+                    ext: ext,
+                    title: 'Available Features',
+                    child: Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: _controller.features
+                          .map(
+                            (feature) =>
+                                _FeaturePill(ext: ext, feature: feature),
+                          )
+                          .toList(growable: false),
                     ),
+                  ),
+                  const SizedBox(height: 12),
+                  _SectionCard(
+                    ext: ext,
+                    title: 'Connected Bot',
+                    child: _controller.connectedBot == null
+                        ? Text(
+                            'No business bot is connected to this account.',
+                            style: TextStyle(color: ext.textSecondary),
+                          )
+                        : _ConnectedBotCard(
+                            ext: ext,
+                            summary: _controller.connectedBot!,
+                          ),
+                  ),
+                  const SizedBox(height: 12),
+                  _SectionCard(
+                    ext: ext,
+                    title: 'Business Chat Links',
+                    actionLabel: 'Create',
+                    onAction: _controller.isBusy ? null : _openCreateLinkDialog,
+                    child: _controller.chatLinks.isEmpty
+                        ? Text(
+                            'No business chat links created yet.',
+                            style: TextStyle(color: ext.textSecondary),
+                          )
+                        : Column(
+                            children: _controller.chatLinks
+                                .map(
+                                  (link) => _ChatLinkTile(
+                                    ext: ext,
+                                    link: link,
+                                    onCopy: () => _copy(link.link),
+                                    onDelete: () => _confirmDelete(link),
+                                  ),
+                                )
+                                .toList(growable: false),
+                          ),
+                  ),
+                  if (_controller.errorMessage != null) ...[
                     const SizedBox(height: 12),
-                    _SectionCard(
-                      ext: ext,
-                      title: 'Connected Bot',
-                      child: _controller.connectedBot == null
-                          ? Text(
-                              'No business bot is connected to this account.',
-                              style: TextStyle(color: ext.textSecondary),
-                            )
-                          : _ConnectedBotCard(
-                              ext: ext,
-                              summary: _controller.connectedBot!,
-                            ),
+                    Text(
+                      presentableError(_controller.errorMessage!),
+                      style: TextStyle(color: ext.accentDanger),
                     ),
-                    const SizedBox(height: 12),
-                    _SectionCard(
-                      ext: ext,
-                      title: 'Business Chat Links',
-                      actionLabel: 'Create',
-                      onAction: _controller.isBusy ? null : _openCreateLinkDialog,
-                      child: _controller.chatLinks.isEmpty
-                          ? Text(
-                              'No business chat links created yet.',
-                              style: TextStyle(color: ext.textSecondary),
-                            )
-                          : Column(
-                              children: _controller.chatLinks
-                                  .map(
-                                    (link) => _ChatLinkTile(
-                                      ext: ext,
-                                      link: link,
-                                      onCopy: () => _copy(link.link),
-                                      onDelete: () => _confirmDelete(link),
-                                    ),
-                                  )
-                                  .toList(growable: false),
-                            ),
-                    ),
-                    if (_controller.errorMessage != null) ...[
-                      const SizedBox(height: 12),
-                      Text(
-                        _controller.errorMessage!,
-                        style: TextStyle(color: ext.accentDanger),
-                      ),
-                    ],
                   ],
-                ),
+                ],
+              ),
             },
           ),
         );
@@ -132,15 +141,27 @@ class _BusinessScreenState extends State<BusinessScreen> {
     if (!mounted) {
       return;
     }
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Copied to clipboard')),
-    );
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(const SnackBar(content: Text('Copied to clipboard')));
   }
 
   Future<void> _openCreateLinkDialog() async {
     final titleController = TextEditingController();
     final draftController = TextEditingController();
-    final confirmed = await showDialog<bool>(
+    try {
+      await _runCreateLinkDialog(titleController, draftController);
+    } finally {
+      titleController.dispose();
+      draftController.dispose();
+    }
+  }
+
+  Future<void> _runCreateLinkDialog(
+    TextEditingController titleController,
+    TextEditingController draftController,
+  ) async {
+    final confirmed = await showGlassDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('Create business chat link'),
@@ -149,18 +170,14 @@ class _BusinessScreenState extends State<BusinessScreen> {
           children: [
             TextField(
               controller: titleController,
-              decoration: const InputDecoration(
-                labelText: 'Title',
-              ),
+              decoration: const InputDecoration(labelText: 'Title'),
             ),
             const SizedBox(height: 12),
             TextField(
               controller: draftController,
               minLines: 2,
               maxLines: 4,
-              decoration: const InputDecoration(
-                labelText: 'Draft message',
-              ),
+              decoration: const InputDecoration(labelText: 'Draft message'),
             ),
           ],
         ),
@@ -188,7 +205,7 @@ class _BusinessScreenState extends State<BusinessScreen> {
   }
 
   Future<void> _confirmDelete(BusinessChatLinkSummary link) async {
-    final confirmed = await showDialog<bool>(
+    final confirmed = await showGlassDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('Delete business link'),
@@ -251,10 +268,7 @@ class _SectionCard extends StatelessWidget {
                 ),
               ),
               if (actionLabel != null)
-                TextButton(
-                  onPressed: onAction,
-                  child: Text(actionLabel!),
-                ),
+                TextButton(onPressed: onAction, child: Text(actionLabel!)),
             ],
           ),
           const SizedBox(height: 12),
@@ -266,10 +280,7 @@ class _SectionCard extends StatelessWidget {
 }
 
 class _FeaturePill extends StatelessWidget {
-  const _FeaturePill({
-    required this.ext,
-    required this.feature,
-  });
+  const _FeaturePill({required this.ext, required this.feature});
 
   final ZThemeExtension ext;
   final BusinessFeatureItem feature;
@@ -284,20 +295,14 @@ class _FeaturePill extends StatelessWidget {
       ),
       child: Text(
         feature.title,
-        style: TextStyle(
-          color: ext.textSecondary,
-          fontWeight: FontWeight.w600,
-        ),
+        style: TextStyle(color: ext.textSecondary, fontWeight: FontWeight.w600),
       ),
     );
   }
 }
 
 class _ConnectedBotCard extends StatelessWidget {
-  const _ConnectedBotCard({
-    required this.ext,
-    required this.summary,
-  });
+  const _ConnectedBotCard({required this.ext, required this.summary});
 
   final ZThemeExtension ext;
   final BusinessConnectedBotSummary summary;
@@ -327,7 +332,9 @@ class _ConnectedBotCard extends StatelessWidget {
           ),
           const SizedBox(height: 6),
           Text(
-            summary.canReply ? 'Bot replies are enabled.' : 'Bot replies are disabled.',
+            summary.canReply
+                ? 'Bot replies are enabled.'
+                : 'Bot replies are disabled.',
             style: TextStyle(color: ext.textSecondary),
           ),
         ],
@@ -429,7 +436,11 @@ class _BusinessStateView extends StatelessWidget {
             ),
             child: Column(
               children: [
-                Icon(Icons.business_center_rounded, color: ext.accentPrimary, size: 36),
+                Icon(
+                  Icons.business_center_rounded,
+                  color: ext.accentPrimary,
+                  size: 36,
+                ),
                 const SizedBox(height: 14),
                 Text(
                   title,

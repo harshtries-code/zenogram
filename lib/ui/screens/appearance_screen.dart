@@ -1,10 +1,31 @@
+import 'dart:io';
+
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:zenogram/core/settings/app_settings.dart';
 import 'package:zenogram/core/settings/app_settings_controller.dart';
 import 'package:zenogram/core/theme/app_theme.dart';
+import 'package:zenogram/ui/common/frosted_app_bar.dart';
 
-class AppearanceScreen extends StatelessWidget {
+class AppearanceScreen extends StatefulWidget {
   const AppearanceScreen({super.key});
+
+  @override
+  State<AppearanceScreen> createState() => _AppearanceScreenState();
+}
+
+class _AppearanceScreenState extends State<AppearanceScreen> {
+  Future<void> _pickWallpaper() async {
+    final result = await FilePicker.platform.pickFiles(
+      type: FileType.image,
+      allowMultiple: false,
+    );
+    final path = result?.files.single.path;
+    if (path == null || path.isEmpty || !mounted) {
+      return;
+    }
+    await AppSettingsController.instance.setChatWallpaper(path);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -17,10 +38,7 @@ class AppearanceScreen extends StatelessWidget {
         final settings = controller.settings;
         return Scaffold(
           backgroundColor: ext.windowBgGrey,
-          appBar: AppBar(
-            backgroundColor: ext.appBarBg,
-            title: const Text('Appearance'),
-          ),
+          appBar: FrostedAppBar(title: const Text('Appearance')),
           body: ListView(
             physics: const AlwaysScrollableScrollPhysics(
               parent: ClampingScrollPhysics(),
@@ -93,6 +111,65 @@ class AppearanceScreen extends StatelessWidget {
                         ),
                       )
                       .toList(growable: false),
+                ),
+              ),
+              const SizedBox(height: 12),
+              _SectionCard(
+                ext: ext,
+                title: 'Chat wallpaper',
+                child: Column(
+                  children: [
+                    if (settings.chatWallpaperPath != null)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 12),
+                        child: ClipRRect(
+                          borderRadius: BorderRadius.circular(14),
+                          child: Image.file(
+                            File(settings.chatWallpaperPath!),
+                            height: 140,
+                            width: double.infinity,
+                            fit: BoxFit.cover,
+                            errorBuilder: (context, error, stackTrace) =>
+                                const SizedBox.shrink(),
+                          ),
+                        ),
+                      ),
+                    _SettingRow(
+                      ext: ext,
+                      title: settings.chatWallpaperPath == null
+                          ? 'Choose wallpaper'
+                          : 'Change wallpaper',
+                      subtitle: 'Shown behind every chat thread.',
+                      trailing: const Icon(Icons.image_outlined),
+                      onTap: _pickWallpaper,
+                    ),
+                    if (settings.chatWallpaperPath != null)
+                      _SettingRow(
+                        ext: ext,
+                        title: 'Remove wallpaper',
+                        subtitle: 'Back to the plain theme.',
+                        trailing: const Icon(Icons.delete_outline_rounded),
+                        onTap: controller.clearChatWallpaper,
+                      ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 12),
+              _SectionCard(
+                ext: ext,
+                title: 'Timestamps',
+                child: _SettingRow(
+                  ext: ext,
+                  title: 'Show seconds',
+                  subtitle: 'Include seconds in message times.',
+                  trailing: Switch.adaptive(
+                    value: settings.showSecondsInTimestamps,
+                    activeThumbColor: ext.accentPrimary,
+                    onChanged: controller.setShowSecondsInTimestamps,
+                  ),
+                  onTap: () => controller.setShowSecondsInTimestamps(
+                    !settings.showSecondsInTimestamps,
+                  ),
                 ),
               ),
             ],

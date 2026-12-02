@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
+import 'package:zenogram/core/app/app_version.dart';
+import 'package:zenogram/core/telegram/message_call.dart';
 import 'package:zenogram/core/telegram/tdlib_bridge.dart';
 import 'package:zenogram/core/telegram/telegram_app_config.dart';
 import 'package:zenogram/core/telegram/telegram_client.dart';
@@ -31,6 +33,8 @@ class AndroidTelegramClient
   Timer? _chatEmitTimer;
   final Map<int, _MutableChat> _chatIndex = {};
   final Set<int> _knownFolderIds = {};
+  final Set<int> _avatarRequests = {};
+  final Map<int, int> _avatarFileToChat = {};
 
   TelegramAuthState _currentAuthState = TelegramAuthState.uninitialized;
   List<TelegramSessionSummary> _currentSessions = const [];
@@ -141,6 +145,91 @@ class AndroidTelegramClient
   }
 
   @override
+  Future<void> setChatPinned(int chatId, bool pinned) async {
+    final response = await _bridge.request({
+      '@type': 'toggleChatIsPinned',
+      'chat_list': {'@type': 'chatListMain'},
+      'chat_id': chatId,
+      'is_pinned': pinned,
+    });
+    _throwIfError(response);
+  }
+
+  @override
+  Future<void> setChatMuted(int chatId, bool muted) async {
+    final chat = await _bridge.request({'@type': 'getChat', 'chat_id': chatId});
+    _throwIfError(chat);
+    final settings = Map<String, dynamic>.from(
+      chat['notification_settings'] as Map<String, dynamic>? ?? const {},
+    );
+    settings['@type'] = 'chatNotificationSettings';
+    settings['use_default_mute_for'] = false;
+    settings['mute_for'] = muted ? 2147483647 : 0;
+    final response = await _bridge.request({
+      '@type': 'setChatNotificationSettings',
+      'chat_id': chatId,
+      'notification_settings': settings,
+    });
+    _throwIfError(response);
+  }
+
+  @override
+  Future<void> setChatArchived(int chatId, bool archived) async {
+    final response = await _bridge.request({
+      '@type': 'addChatToList',
+      'chat_id': chatId,
+      'chat_list': archived
+          ? {'@type': 'chatListArchive'}
+          : {'@type': 'chatListMain'},
+    });
+    _throwIfError(response);
+  }
+
+  @override
+  Future<TelegramChatSummary?> resolvePublicChat(String username) async {
+    final response = await _bridge.request({
+      '@type': 'searchPublicChat',
+      'username': username,
+    });
+    if (response['@type'] == 'error') {
+      return null;
+    }
+    final chatId = response['id'] as int?;
+    if (chatId == null) {
+      return null;
+    }
+    final known = _chatIndex[chatId];
+    if (known != null && known.hasVisibleList) {
+      return _summaryFor(known);
+    }
+    final title = (response['title'] as String?) ?? '';
+    final type = response['type'] as Map<String, dynamic>?;
+    final photo = response['photo'] as Map<String, dynamic>?;
+    final small = photo?['small'] as Map<String, dynamic>?;
+    final local = small?['local'] as Map<String, dynamic>?;
+    final photoPath =
+        (local?['is_downloading_completed'] as bool? ?? false) &&
+            ((local?['path'] as String?)?.isNotEmpty ?? false)
+        ? local!['path'] as String
+        : null;
+    return TelegramChatSummary(
+      chatId: chatId,
+      title: title,
+      preview: '',
+      timestampLabel: '',
+      unreadCount: 0,
+      isMuted: false,
+      isPinned: false,
+      type: _parseChatType(type),
+      avatarLabel: _avatarLabelForTitle(title),
+      photoPath: photoPath,
+      isArchived: false,
+      folderIds: const [],
+      peerUserId: _peerUserIdForType(type),
+    );
+  }
+
+  @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed &&
         _currentAuthState == TelegramAuthState.ready) {
@@ -166,7 +255,7 @@ class AndroidTelegramClient
   Future<void> _loadCurrentAccount() async {
     final response = await _bridge.request({'@type': 'getMe'});
     _throwIfError(response);
-    _handleUser(response);
+    _handleCurrentUser(response);
   }
 
   Future<void> _loadAllKnownLists() async {
@@ -200,10 +289,12 @@ class AndroidTelegramClient
     final type = update['@type'] as String?;
     switch (type) {
       case 'updateAuthorizationState':
+        // Best effort: later updates re-drive the state machine, so a
+        // single failed handling must not crash the update listener.
         unawaited(
           _handleAuthorizationState(
             update['authorization_state'] as Map<String, dynamic>?,
-          ),
+          ).then((_) {}, onError: (_) {}),
         );
       case 'updateNewChat':
         _handleNewChat(update['chat'] as Map<String, dynamic>?);
@@ -229,10 +320,22 @@ class AndroidTelegramClient
         );
       case 'updateChatFolders':
         _handleFolders(update);
+      case 'updateChatDraftMessage':
+        _handleDraftMessage(
+          update['chat_id'] as int?,
+          update['draft_message'] as Map<String, dynamic>?,
+        );
+      case 'updateChatPhoto':
+        _handleChatPhoto(
+          update['chat_id'] as int?,
+          update['photo'] as Map<String, dynamic>?,
+        );
+      case 'updateFile':
+        _handleAvatarFile(update['file'] as Map<String, dynamic>?);
       case 'user':
-        _handleUser(update);
+        _handleUserUpdate(update);
       case 'updateUser':
-        _handleUser(update['user'] as Map<String, dynamic>?);
+        _handleUserUpdate(update['user'] as Map<String, dynamic>?);
       default:
         return;
     }
@@ -275,7 +378,7 @@ class AndroidTelegramClient
             'api_hash': _appConfig.apiHash,
             'system_language_code': 'en',
             'device_model': 'Android',
-            'application_version': '0.1.0',
+            'application_version': kZenogramVersion,
             'enable_storage_optimizer': true,
             'use_test_dc': _appConfig.useTestDc,
           });
@@ -305,7 +408,8 @@ class AndroidTelegramClient
         _setAuthState(TelegramAuthState.ready);
         if (!_requestedBaseLists) {
           _requestedBaseLists = true;
-          unawaited(_loadCurrentAccount());
+          // Best effort: account hydration retries on later updates.
+          unawaited(_loadCurrentAccount().then((_) {}, onError: (_) {}));
           unawaited(_loadAllKnownLists());
         }
         return true;
@@ -331,6 +435,23 @@ class AndroidTelegramClient
       default:
         return false;
     }
+  }
+
+  void _handleDraftMessage(int? chatId, Map<String, dynamic>? draft) {
+    if (chatId == null) {
+      return;
+    }
+
+    final chat = _chatIndex[chatId];
+    if (chat == null) {
+      return;
+    }
+
+    final input = draft?['input_message_text'] as Map<String, dynamic>?;
+    final text =
+        (input?['text'] as Map<String, dynamic>?)?['text'] as String? ?? '';
+    chat.draftText = text.trim();
+    _emitChats();
   }
 
   void _handleFolders(Map<String, dynamic> update) {
@@ -378,6 +499,75 @@ class AndroidTelegramClient
     );
     _applyLastMessage(chat, chatData['last_message'] as Map<String, dynamic>?);
     _applyPositions(chat, chatData['positions'] as List<dynamic>?);
+    _applyChatPhoto(chat, chatData['photo'] as Map<String, dynamic>?);
+    _emitChats();
+  }
+
+  void _handleChatPhoto(int? chatId, Map<String, dynamic>? photo) {
+    if (chatId == null) {
+      return;
+    }
+    final chat = _chatIndex[chatId];
+    if (chat == null) {
+      return;
+    }
+    _applyChatPhoto(chat, photo);
+    _emitChats();
+  }
+
+  void _applyChatPhoto(_MutableChat chat, Map<String, dynamic>? photo) {
+    final small = photo?['small'] as Map<String, dynamic>?;
+    final fileId = small?['id'] as int?;
+    final local = small?['local'] as Map<String, dynamic>?;
+    if (fileId == null) {
+      chat.photoFileId = null;
+      chat.photoPath = null;
+      return;
+    }
+    if (chat.photoFileId != fileId) {
+      chat.photoFileId = fileId;
+      chat.photoPath = null;
+    }
+    final completed = local?['is_downloading_completed'] as bool? ?? false;
+    final path = local?['path'] as String?;
+    if (completed && path != null && path.isNotEmpty) {
+      chat.photoPath = path;
+      return;
+    }
+    if (chat.photoPath == null && _avatarRequests.add(fileId)) {
+      _avatarFileToChat[fileId] = chat.chatId;
+      try {
+        _bridge.send({
+          '@type': 'downloadFile',
+          'file_id': fileId,
+          'priority': 1,
+          'synchronous': false,
+        });
+      } catch (_) {}
+    }
+  }
+
+  void _handleAvatarFile(Map<String, dynamic>? file) {
+    final fileId = file?['id'] as int?;
+    if (fileId == null) {
+      return;
+    }
+    final chatId = _avatarFileToChat[fileId];
+    if (chatId == null) {
+      return;
+    }
+    final local = file?['local'] as Map<String, dynamic>?;
+    final completed = local?['is_downloading_completed'] as bool? ?? false;
+    final path = local?['path'] as String?;
+    if (!completed || path == null || path.isEmpty) {
+      return;
+    }
+    final chat = _chatIndex[chatId];
+    if (chat == null || chat.photoFileId != fileId) {
+      return;
+    }
+    chat.photoPath = path;
+    _avatarFileToChat.remove(fileId);
     _emitChats();
   }
 
@@ -474,7 +664,7 @@ class AndroidTelegramClient
     _emitChats();
   }
 
-  void _handleUser(Map<String, dynamic>? user) {
+  void _handleCurrentUser(Map<String, dynamic>? user) {
     if (user == null) {
       return;
     }
@@ -485,6 +675,26 @@ class AndroidTelegramClient
     }
 
     _currentUserId = userId;
+    _currentSessions = [
+      TelegramSessionSummary(
+        accountId: userId,
+        displayName: _displayNameForUser(user),
+        isPremium: user['is_premium'] as bool? ?? false,
+      ),
+    ];
+    _sessions.add(_currentSessions);
+  }
+
+  void _handleUserUpdate(Map<String, dynamic>? user) {
+    if (user == null) {
+      return;
+    }
+
+    final userId = user['id'] as int?;
+    if (userId == null || userId != _currentUserId) {
+      return;
+    }
+
     _currentSessions = [
       TelegramSessionSummary(
         accountId: userId,
@@ -557,31 +767,90 @@ class AndroidTelegramClient
         _chatIndex.values
             .where((chat) => chat.hasVisibleList)
             .toList(growable: false)
-          ..sort((left, right) => right.sortOrder.compareTo(left.sortOrder));
+          ..sort((left, right) {
+            if (left.isPinned != right.isPinned) {
+              return left.isPinned ? -1 : 1;
+            }
+            return right.sortOrder.compareTo(left.sortOrder);
+          });
 
-    _currentChats = entries
-        .map(
-          (chat) => TelegramChatSummary(
-            chatId: chat.chatId,
-            title: chat.title,
-            preview: chat.preview,
-            timestampLabel: _formatTimestamp(chat.lastMessageDate),
-            unreadCount: chat.unreadCount,
-            isMuted: chat.isMuted,
-            isPinned: chat.isPinned,
-            type: chat.type,
-            avatarLabel: _avatarLabelForTitle(chat.title),
-            isArchived: chat.archiveOrder > 0,
-            folderIds: chat.folderOrders.keys.toList(growable: false),
-            peerUserId: chat.peerUserId,
-          ),
-        )
-        .toList(growable: false);
+    _currentChats = entries.map(_summaryFor).toList(growable: false);
     _chatEmitTimer?.cancel();
     _chatEmitTimer = Timer(_chatEmitDebounce, () {
       _chatEmitTimer = null;
       _chats.add(_currentChats);
     });
+  }
+
+  @override
+  Future<TelegramChatSummary?> importContact({
+    required String phoneNumber,
+    required String firstName,
+    required String lastName,
+  }) async {
+    final response = await _bridge.request({
+      '@type': 'importContacts',
+      'contacts': [
+        {
+          '@type': 'contact',
+          'phone_number': phoneNumber,
+          'first_name': firstName,
+          'last_name': lastName,
+          'vcard': '',
+          'user_id': 0,
+        },
+      ],
+    });
+    _throwIfError(response);
+    final userIds = response['user_ids'] as List<dynamic>? ?? const [];
+    final userId = userIds.isEmpty ? 0 : (userIds.first as int? ?? 0);
+    if (userId == 0) {
+      return null;
+    }
+    final chatResponse = await _bridge.request({
+      '@type': 'createPrivateChat',
+      'user_id': userId,
+      'force': false,
+    });
+    _throwIfError(chatResponse);
+    final chatId = chatResponse['id'] as int?;
+    if (chatId == null) {
+      return null;
+    }
+    final title = '$firstName $lastName'.trim();
+    return TelegramChatSummary(
+      chatId: chatId,
+      title: title.isEmpty ? phoneNumber : title,
+      preview: '',
+      timestampLabel: '',
+      unreadCount: 0,
+      isMuted: false,
+      isPinned: false,
+      type: TelegramConversationType.privateChat,
+      avatarLabel: _avatarLabelForTitle(title),
+      isArchived: false,
+      folderIds: const [],
+      peerUserId: userId,
+    );
+  }
+
+  TelegramChatSummary _summaryFor(_MutableChat chat) {
+    return TelegramChatSummary(
+      chatId: chat.chatId,
+      title: chat.title,
+      preview: chat.draftText.isNotEmpty ? chat.draftText : chat.preview,
+      hasDraft: chat.draftText.isNotEmpty,
+      timestampLabel: _formatTimestamp(chat.lastMessageDate),
+      unreadCount: chat.unreadCount,
+      isMuted: chat.isMuted,
+      isPinned: chat.isPinned,
+      type: chat.type,
+      avatarLabel: _avatarLabelForTitle(chat.title),
+      photoPath: chat.photoPath,
+      isArchived: chat.archiveOrder > 0,
+      folderIds: chat.folderOrders.keys.toList(growable: false),
+      peerUserId: chat.peerUserId,
+    );
   }
 
   void _setAuthState(TelegramAuthState nextState) {
@@ -686,7 +955,16 @@ class AndroidTelegramClient
       case 'messagePoll':
         return 'Poll';
       case 'messageCall':
-        return 'Call';
+        return parseCallContent(
+          content,
+          isOutgoing: message['is_outgoing'] as bool? ?? false,
+        ).label;
+      case 'messageContact':
+        return 'Contact';
+      case 'messageLocation':
+        return 'Location';
+      case 'messageVenue':
+        return 'Venue';
       case 'messagePinMessage':
         return 'Pinned a message';
       default:
@@ -740,6 +1018,9 @@ class _MutableChat {
   final int chatId;
   String title = '';
   String preview = '';
+  String draftText = '';
+  int? photoFileId;
+  String? photoPath;
   int lastMessageDate = 0;
   int unreadCount = 0;
   bool isMuted = false;

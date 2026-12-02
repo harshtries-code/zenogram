@@ -14,9 +14,9 @@ class TelegramRuntimeManager extends ChangeNotifier {
     required TelegramAppConfig appConfig,
     required TelegramRuntimeStore store,
     required TelegramRuntimeFactory runtimeFactory,
-  })  : _appConfig = appConfig,
-        _store = store,
-        _runtimeFactory = runtimeFactory;
+  }) : _appConfig = appConfig,
+       _store = store,
+       _runtimeFactory = runtimeFactory;
 
   final TelegramAppConfig _appConfig;
   final TelegramRuntimeStore _store;
@@ -75,10 +75,7 @@ class TelegramRuntimeManager extends ChangeNotifier {
     }
 
     final slot = _createProvisionalSlot();
-    _slots = [
-      ..._slots.where((entry) => entry.slotId != slot.slotId),
-      slot,
-    ];
+    _slots = [..._slots.where((entry) => entry.slotId != slot.slotId), slot];
     await _activateSlot(slot, persist: true);
   }
 
@@ -88,7 +85,9 @@ class TelegramRuntimeManager extends ChangeNotifier {
       return;
     }
 
-    _slots = _slots.where((entry) => entry.slotId != slot.slotId).toList(growable: false);
+    _slots = _slots
+        .where((entry) => entry.slotId != slot.slotId)
+        .toList(growable: false);
     final fallback = _slots.firstWhere(
       (entry) => entry.isAuthorized,
       orElse: _createBootstrapSlot,
@@ -101,11 +100,13 @@ class TelegramRuntimeManager extends ChangeNotifier {
 
   Future<void> switchToAccount(int accountId) async {
     final slot = _slots.cast<TelegramAccountSlot?>().firstWhere(
-          (entry) => entry?.accountId == accountId,
-          orElse: () => null,
-        );
+      (entry) => entry?.accountId == accountId,
+      orElse: () => null,
+    );
     if (slot == null) {
-      throw StateError('Account $accountId is not registered in runtime slots.');
+      throw StateError(
+        'Account $accountId is not registered in runtime slots.',
+      );
     }
     await _activateSlot(slot, persist: true);
   }
@@ -113,9 +114,9 @@ class TelegramRuntimeManager extends ChangeNotifier {
   Future<void> logoutAccount(int accountId) async {
     final previousActiveSlotId = _activeSlotId;
     final target = _slots.cast<TelegramAccountSlot?>().firstWhere(
-          (entry) => entry?.accountId == accountId,
-          orElse: () => null,
-        );
+      (entry) => entry?.accountId == accountId,
+      orElse: () => null,
+    );
     if (target == null) {
       return;
     }
@@ -125,7 +126,9 @@ class TelegramRuntimeManager extends ChangeNotifier {
     }
 
     await client.logout(accountId: accountId);
-    _slots = _slots.where((slot) => slot.slotId != target.slotId).toList(growable: false);
+    _slots = _slots
+        .where((slot) => slot.slotId != target.slotId)
+        .toList(growable: false);
 
     TelegramAccountSlot nextSlot;
     if (_slots.isEmpty) {
@@ -133,7 +136,8 @@ class TelegramRuntimeManager extends ChangeNotifier {
       _slots = [nextSlot];
     } else {
       nextSlot = _slots.firstWhere(
-        (slot) => slot.slotId == previousActiveSlotId && slot.accountId != accountId,
+        (slot) =>
+            slot.slotId == previousActiveSlotId && slot.accountId != accountId,
         orElse: () => _slots.first,
       );
     }
@@ -167,18 +171,18 @@ class TelegramRuntimeManager extends ChangeNotifier {
     client.bind(nextClient);
     bridge.bind(nextBridge);
 
-    _authSubscription = nextClient.authStateStream().listen(
-      (state) {
-        if (state == TelegramAuthState.loggedOut) {
-          final activeSlot = this.activeSlot;
-          if (activeSlot != null &&
-              activeSlot.accountId == null &&
-              _slots.length > 1) {
-            unawaited(cancelPendingAccount());
-          }
+    _authSubscription = nextClient.authStateStream().listen((state) {
+      if (state == TelegramAuthState.loggedOut) {
+        final activeSlot = this.activeSlot;
+        if (activeSlot != null &&
+            activeSlot.accountId == null &&
+            _slots.length > 1) {
+          // Best effort: persistence failures here must not crash the
+          // auth-state listener.
+          unawaited(cancelPendingAccount().then((_) {}, onError: (_) {}));
         }
-      },
-    );
+      }
+    });
     _sessionsSubscription = nextClient.sessionsStream().listen(
       _handleSessionSummaries,
     );
@@ -244,7 +248,9 @@ class TelegramRuntimeManager extends ChangeNotifier {
     }
 
     _slots = nextSlots;
-    unawaited(_persist());
+    // Best effort: SharedPreferences failures must not crash the
+    // session listener.
+    unawaited(_persist().then((_) {}, onError: (_) {}));
     notifyListeners();
   }
 
@@ -281,9 +287,6 @@ class TelegramRuntimeManager extends ChangeNotifier {
   }
 
   Future<void> _persist() {
-    return _store.save(
-      activeSlotId: _activeSlotId,
-      slots: _slots,
-    );
+    return _store.save(activeSlotId: _activeSlotId, slots: _slots);
   }
 }

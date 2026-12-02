@@ -5,13 +5,11 @@ import 'package:zenogram/core/theme/app_theme.dart';
 import 'package:zenogram/features/messages/domain/chat_message.dart';
 import 'package:zenogram/features/storage_vault/application/storage_vault_controller.dart';
 import 'package:zenogram/features/storage_vault/domain/vault_entry.dart';
+import 'package:zenogram/ui/common/frosted_app_bar.dart';
 import 'package:zenogram/ui/screens/media_viewer_screen.dart';
 
 class VaultFolderScreen extends StatefulWidget {
-  const VaultFolderScreen({
-    super.key,
-    required this.folder,
-  });
+  const VaultFolderScreen({super.key, required this.folder});
 
   final VaultEntry folder;
 
@@ -21,91 +19,144 @@ class VaultFolderScreen extends StatefulWidget {
 
 class _VaultFolderScreenState extends State<VaultFolderScreen> {
   final StorageVaultController _controller = StorageVaultController.instance();
+  final TextEditingController _searchController = TextEditingController();
+  String _query = '';
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
     final ext = Theme.of(context).extension<ZThemeExtension>()!;
-    final sections = _buildSections(widget.folder.children);
+    final visible = widget.folder.children
+        .where((entry) => vaultEntryMatchesQuery(entry, _query))
+        .toList(growable: false);
+    final sections = _buildSections(visible);
 
     return Scaffold(
       backgroundColor: ext.windowBgGrey,
-      appBar: AppBar(
-        backgroundColor: ext.appBarBg,
-        title: Text(widget.folder.title),
-      ),
-      body: sections.isEmpty
-          ? Center(
-              child: Text(
-                'This folder is empty.',
-                style: TextStyle(color: ext.textSecondary),
-              ),
-            )
-          : ListView.builder(
-              padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
-              itemCount: sections.length,
-              itemBuilder: (context, index) {
-                final section = sections[index];
-                return Padding(
-                  padding: const EdgeInsets.only(bottom: 18),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        section.label,
-                        style: TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w700,
-                          color: ext.textSecondary,
-                        ),
+      appBar: FrostedAppBar(title: Text(widget.folder.title)),
+      body: Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+            child: TextField(
+              controller: _searchController,
+              onChanged: (value) => setState(() => _query = value),
+              textInputAction: TextInputAction.search,
+              decoration: InputDecoration(
+                hintText: 'Search this folder',
+                prefixIcon: const Icon(Icons.search_rounded),
+                suffixIcon: _query.isEmpty
+                    ? null
+                    : IconButton(
+                        onPressed: () => setState(() {
+                          _searchController.clear();
+                          _query = '';
+                        }),
+                        icon: const Icon(Icons.clear_rounded),
+                        tooltip: 'Clear search',
                       ),
-                      if (section.media.isNotEmpty) ...[
-                        const SizedBox(height: 10),
-                        GridView.builder(
-                          shrinkWrap: true,
-                          physics: const NeverScrollableScrollPhysics(),
-                          gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                            crossAxisCount: 3,
-                            mainAxisSpacing: 4,
-                            crossAxisSpacing: 4,
-                          ),
-                          itemCount: section.media.length,
-                          itemBuilder: (context, mediaIndex) {
-                            final entry = section.media[mediaIndex];
-                            return _VaultTile(
-                              entry: entry,
-                              onTap: () => _openEntry(entry),
-                            );
-                          },
-                        ),
-                      ],
-                      if (section.files.isNotEmpty) ...[
-                        const SizedBox(height: 10),
-                        Container(
-                          decoration: BoxDecoration(
-                            color: ext.sectionBg,
-                            borderRadius: BorderRadius.circular(16),
-                          ),
-                          child: Column(
-                            children: section.files.map((entry) {
-                              return ListTile(
-                                leading: _LeadingIcon(entry: entry),
-                                title: Text(
-                                  entry.title,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                                subtitle: Text(_formatSize(entry.sizeBytes)),
-                                onTap: () => _openEntry(entry),
-                              );
-                            }).toList(growable: false),
-                          ),
-                        ),
-                      ],
-                    ],
-                  ),
-                );
-              },
+                filled: true,
+                fillColor: ext.sectionBg,
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(14),
+                  borderSide: BorderSide.none,
+                ),
+                contentPadding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 12,
+                ),
+              ),
             ),
+          ),
+          Expanded(
+            child: sections.isEmpty
+                ? Center(
+                    child: Text(
+                      _query.trim().isEmpty
+                          ? 'This folder is empty.'
+                          : 'No matches for "$_query".',
+                      style: TextStyle(color: ext.textSecondary),
+                    ),
+                  )
+                : ListView.builder(
+                    padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
+                    itemCount: sections.length,
+                    itemBuilder: (context, index) {
+                      final section = sections[index];
+                      return Padding(
+                        padding: const EdgeInsets.only(bottom: 18),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              section.label,
+                              style: TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w700,
+                                color: ext.textSecondary,
+                              ),
+                            ),
+                            if (section.media.isNotEmpty) ...[
+                              const SizedBox(height: 10),
+                              GridView.builder(
+                                shrinkWrap: true,
+                                physics: const NeverScrollableScrollPhysics(),
+                                gridDelegate:
+                                    const SliverGridDelegateWithFixedCrossAxisCount(
+                                      crossAxisCount: 3,
+                                      mainAxisSpacing: 4,
+                                      crossAxisSpacing: 4,
+                                    ),
+                                itemCount: section.media.length,
+                                itemBuilder: (context, mediaIndex) {
+                                  final entry = section.media[mediaIndex];
+                                  return _VaultTile(
+                                    entry: entry,
+                                    onTap: () => _openEntry(entry),
+                                  );
+                                },
+                              ),
+                            ],
+                            if (section.files.isNotEmpty) ...[
+                              const SizedBox(height: 10),
+                              Container(
+                                decoration: BoxDecoration(
+                                  color: ext.sectionBg,
+                                  borderRadius: BorderRadius.circular(16),
+                                ),
+                                child: Column(
+                                  children: section.files
+                                      .map((entry) {
+                                        return ListTile(
+                                          leading: _LeadingIcon(entry: entry),
+                                          title: Text(
+                                            entry.title,
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                          ),
+                                          subtitle: Text(
+                                            _formatSize(entry.sizeBytes),
+                                          ),
+                                          onTap: () => _openEntry(entry),
+                                        );
+                                      })
+                                      .toList(growable: false),
+                                ),
+                              ),
+                            ],
+                          ],
+                        ),
+                      );
+                    },
+                  ),
+          ),
+        ],
+      ),
     );
   }
 
@@ -139,9 +190,9 @@ class _VaultFolderScreenState extends State<VaultFolderScreen> {
     if (!mounted) {
       return;
     }
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text('Saved to $outputPath')),
-    );
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text('Saved to $outputPath')));
   }
 
   List<_FolderSection> _buildSections(List<VaultEntry> entries) {
@@ -151,15 +202,17 @@ class _VaultFolderScreenState extends State<VaultFolderScreen> {
       groups.putIfAbsent(key, () => <VaultEntry>[]).add(entry);
     }
 
-    return groups.entries.map((group) {
-      final media = group.value.where((entry) => entry.isMedia || entry.isFolder).toList(growable: false);
-      final files = group.value.where((entry) => !entry.isMedia && !entry.isFolder).toList(growable: false);
-      return _FolderSection(
-        label: group.key,
-        media: media,
-        files: files,
-      );
-    }).toList(growable: false);
+    return groups.entries
+        .map((group) {
+          final media = group.value
+              .where((entry) => entry.isMedia || entry.isFolder)
+              .toList(growable: false);
+          final files = group.value
+              .where((entry) => !entry.isMedia && !entry.isFolder)
+              .toList(growable: false);
+          return _FolderSection(label: group.key, media: media, files: files);
+        })
+        .toList(growable: false);
   }
 
   String _sectionLabel(int timestamp) {
@@ -239,10 +292,7 @@ class _FolderSection {
 }
 
 class _VaultTile extends StatelessWidget {
-  const _VaultTile({
-    required this.entry,
-    required this.onTap,
-  });
+  const _VaultTile({required this.entry, required this.onTap});
 
   final VaultEntry entry;
   final VoidCallback onTap;
@@ -260,7 +310,9 @@ class _VaultTile extends StatelessWidget {
         child: Stack(
           fit: StackFit.expand,
           children: [
-            if (isImage && previewPath != null && File(previewPath).existsSync())
+            if (isImage &&
+                previewPath != null &&
+                File(previewPath).existsSync())
               Image.file(File(previewPath), fit: BoxFit.cover)
             else
               DecoratedBox(
@@ -292,14 +344,11 @@ class _VaultTile extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Icon(
-                    switch (entry.kind) {
-                      VaultEntryKind.folder => Icons.folder_rounded,
-                      VaultEntryKind.video => Icons.play_circle_fill_rounded,
-                      _ => Icons.image_rounded,
-                    },
-                    color: Colors.white,
-                  ),
+                  Icon(switch (entry.kind) {
+                    VaultEntryKind.folder => Icons.folder_rounded,
+                    VaultEntryKind.video => Icons.play_circle_fill_rounded,
+                    _ => Icons.image_rounded,
+                  }, color: Colors.white),
                   const Spacer(),
                   Text(
                     entry.title,
@@ -337,15 +386,13 @@ class _LeadingIcon extends StatelessWidget {
         borderRadius: BorderRadius.circular(10),
       ),
       alignment: Alignment.center,
-      child: Icon(
-        switch (entry.kind) {
-          VaultEntryKind.audio => Icons.audiotrack_rounded,
-          VaultEntryKind.document => Icons.description_rounded,
-          VaultEntryKind.folder => Icons.folder_rounded,
-          VaultEntryKind.video => Icons.play_circle_fill_rounded,
-          VaultEntryKind.image => Icons.image_rounded,
-        },
-      ),
+      child: Icon(switch (entry.kind) {
+        VaultEntryKind.audio => Icons.audiotrack_rounded,
+        VaultEntryKind.document => Icons.description_rounded,
+        VaultEntryKind.folder => Icons.folder_rounded,
+        VaultEntryKind.video => Icons.play_circle_fill_rounded,
+        VaultEntryKind.image => Icons.image_rounded,
+      }),
     );
   }
 }

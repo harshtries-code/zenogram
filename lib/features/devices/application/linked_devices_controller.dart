@@ -4,9 +4,8 @@ import 'package:zenogram/features/devices/domain/connected_website.dart';
 import 'package:zenogram/features/devices/domain/linked_device.dart';
 
 class LinkedDevicesController extends ChangeNotifier {
-  LinkedDevicesController({
-    required LinkedDevicesRepository repository,
-  }) : _repository = repository;
+  LinkedDevicesController({required LinkedDevicesRepository repository})
+    : _repository = repository;
 
   factory LinkedDevicesController.instance() {
     return _instance ??= LinkedDevicesController(
@@ -91,9 +90,7 @@ class LinkedDevicesController extends ChangeNotifier {
         _devices = _devices
             .map(
               (entry) => entry.sessionId == device.sessionId
-                  ? entry.copyWith(
-                      canAcceptSecretChats: canAcceptSecretChats,
-                    )
+                  ? entry.copyWith(canAcceptSecretChats: canAcceptSecretChats)
                   : entry,
             )
             .toList(growable: false);

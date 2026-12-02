@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:zenogram/core/theme/app_theme.dart';
+import 'package:zenogram/ui/common/zenogram_mark_painter.dart';
 
 class ZenogramBrandMark extends StatelessWidget {
   const ZenogramBrandMark({super.key, this.size = 96, this.framed = false});
@@ -12,11 +13,12 @@ class ZenogramBrandMark extends StatelessWidget {
     final ext = Theme.of(context).extension<ZThemeExtension>()!;
     final mark = ClipRRect(
       borderRadius: BorderRadius.circular(size * 0.22),
-      child: Image.asset(
-        'assets/branding/zenogram_logo_exact.png',
-        width: size,
-        height: size,
-        fit: BoxFit.cover,
+      child: CustomPaint(
+        size: Size(size, size),
+        painter: ZenogramMarkPainter(
+          backgroundStart: ext.accentPrimary,
+          backgroundEnd: ext.accentSecondary,
+        ),
       ),
     );
 

@@ -1,17 +1,33 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
+import 'package:zenogram/core/errors/presentable_error.dart';
 import 'package:zenogram/core/theme/app_theme.dart';
+import 'package:zenogram/features/chats/data/telegram_chat_repository.dart';
+import 'package:zenogram/features/contacts/domain/new_chat_form.dart';
+import 'package:zenogram/features/messages/data/telegram_message_repository.dart';
+import 'package:zenogram/ui/common/glass_sheet.dart';
 import 'package:zenogram/features/chats/application/chat_list_controller.dart';
+import 'package:zenogram/features/chats/data/chat_notification_repository.dart';
+import 'package:zenogram/features/chats/data/chat_read_repository.dart';
+import 'package:zenogram/features/chats/domain/chat_history.dart';
+import 'package:zenogram/features/chats/domain/chat_mute.dart';
 import 'package:zenogram/features/chats/domain/chat_summary.dart';
 import 'package:zenogram/features/stories/application/stories_controller.dart';
 import 'package:zenogram/features/stories/domain/story_models.dart';
 import 'package:zenogram/core/telegram/telegram_client.dart';
 import 'package:zenogram/ui/screens/chat_thread_screen.dart';
+import 'package:zenogram/ui/screens/contacts_screen.dart';
+import 'package:zenogram/ui/screens/folder_editor_screen.dart';
 import 'package:zenogram/ui/screens/stories_screen.dart';
 import 'package:zenogram/ui/screens/story_viewer_screen.dart';
 import 'package:zenogram/ui/shell/widgets/zenogram_app_bar.dart';
 
 class ChatsScreen extends StatefulWidget {
-  const ChatsScreen({super.key});
+  const ChatsScreen({super.key, this.onOpenSearch, this.onOpenStorage});
+
+  final VoidCallback? onOpenSearch;
+  final VoidCallback? onOpenStorage;
 
   @override
   State<ChatsScreen> createState() => _ChatsScreenState();
@@ -27,6 +43,233 @@ class _ChatsScreenState extends State<ChatsScreen> {
     _storiesController.initialize();
   }
 
+  Future<void> _openChatActions(
+    BuildContext context,
+    ChatSummary chat,
+    ZThemeExtension ext,
+  ) async {
+    final choice = await showGlassSheet<_ChatListAction>(
+      context: context,
+      builder: (context) => SafeArea(
+        child: Wrap(
+          children: [
+            if (chat.unreadCount > 0)
+              _ChatListActionTile(
+                icon: Icons.done_all_rounded,
+                label: 'Mark as read',
+                onTap: () =>
+                    Navigator.of(context).pop(_ChatListAction.markRead),
+              ),
+            _ChatListActionTile(
+              icon: chat.isPinned
+                  ? Icons.push_pin_outlined
+                  : Icons.push_pin_rounded,
+              label: chat.isPinned ? 'Unpin' : 'Pin',
+              onTap: () => Navigator.of(context).pop(_ChatListAction.pin),
+            ),
+            _ChatListActionTile(
+              icon: chat.isMuted
+                  ? Icons.volume_up_rounded
+                  : Icons.volume_off_rounded,
+              label: chat.isMuted ? 'Unmute' : 'Mute',
+              onTap: () => Navigator.of(context).pop(_ChatListAction.mute),
+            ),
+            _ChatListActionTile(
+              icon: chat.isArchived
+                  ? Icons.unarchive_rounded
+                  : Icons.archive_rounded,
+              label: chat.isArchived ? 'Unarchive' : 'Archive',
+              onTap: () => Navigator.of(context).pop(_ChatListAction.archive),
+            ),
+            _ChatListActionTile(
+              icon: Icons.delete_sweep_outlined,
+              label: 'Clear history',
+              onTap: () =>
+                  Navigator.of(context).pop(_ChatListAction.clearHistory),
+            ),
+            _ChatListActionTile(
+              icon: shouldLeaveOnDelete(chat.type)
+                  ? Icons.logout_rounded
+                  : Icons.delete_outline_rounded,
+              label: switch (chat.type) {
+                TelegramConversationType.group => 'Leave group',
+                TelegramConversationType.channel => 'Leave channel',
+                _ => 'Delete chat',
+              },
+              destructive: true,
+              onTap: () =>
+                  Navigator.of(context).pop(_ChatListAction.deleteChat),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (choice == null || !context.mounted) {
+      return;
+    }
+    try {
+      switch (choice) {
+        case _ChatListAction.markRead:
+          await TelegramChatReadRepository.instance().markChatRead(chat.chatId);
+        case _ChatListAction.pin:
+          await _controller.togglePin(chat);
+        case _ChatListAction.mute:
+          if (chat.isMuted) {
+            await _controller.toggleMute(chat);
+          } else {
+            await _muteForDuration(context, chat);
+          }
+        case _ChatListAction.archive:
+          await _controller.toggleArchive(chat);
+        case _ChatListAction.clearHistory:
+          await _confirmHistoryAction(context, chat, removeFromChatList: false);
+        case _ChatListAction.deleteChat:
+          await _confirmHistoryAction(context, chat, removeFromChatList: true);
+      }
+    } catch (error) {
+      if (!context.mounted) {
+        return;
+      }
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(presentableError(error))));
+    }
+  }
+
+  Future<void> _muteForDuration(BuildContext context, ChatSummary chat) async {
+    final seconds = await showGlassSheet<int>(
+      context: context,
+      builder: (sheetContext) {
+        final ext = Theme.of(sheetContext).extension<ZThemeExtension>()!;
+        return SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Mute "${chat.title}"',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 17,
+                    fontWeight: FontWeight.w700,
+                    color: ext.textPrimary,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                for (final option in muteDurationOptions)
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: Text('Mute for ${formatMuteDuration(option)}'),
+                    trailing: const Icon(Icons.chevron_right_rounded),
+                    onTap: () => Navigator.of(sheetContext).pop(option),
+                  ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+    if (seconds == null || !context.mounted) {
+      return;
+    }
+    try {
+      await TelegramChatNotificationRepository.instance().setMuteFor(
+        chatId: chat.chatId,
+        seconds: seconds,
+      );
+    } catch (error) {
+      if (!context.mounted) {
+        return;
+      }
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(presentableError(error))));
+    }
+  }
+
+  Future<void> _confirmHistoryAction(
+    BuildContext context,
+    ChatSummary chat, {
+    required bool removeFromChatList,
+  }) async {
+    final leaving = removeFromChatList && shouldLeaveOnDelete(chat.type);
+    final canRevoke = !leaving && supportsHistoryRevoke(chat.type);
+    var revoke = false;
+    final repo = TelegramMessageRepository.instance();
+    final actionLabel = leaving
+        ? 'Leave'
+        : removeFromChatList
+        ? 'Delete'
+        : 'Clear';
+    final confirmed = await showGlassDialog<bool>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (dialogContext, setState) => AlertDialog(
+          title: Text(
+            leaving
+                ? 'Leave "${chat.title}"?'
+                : removeFromChatList
+                ? 'Delete "${chat.title}"?'
+                : 'Clear history with "${chat.title}"?',
+          ),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                leaving
+                    ? 'You will leave this chat and it will disappear from your chat list.'
+                    : removeFromChatList
+                    ? 'This chat will be removed from your chat list.'
+                    : 'All messages in this chat will be deleted.',
+              ),
+              if (canRevoke)
+                CheckboxListTile(
+                  contentPadding: EdgeInsets.zero,
+                  controlAffinity: ListTileControlAffinity.leading,
+                  title: Text('Also delete for ${chat.title}'),
+                  value: revoke,
+                  onChanged: (value) => setState(() => revoke = value ?? false),
+                ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(dialogContext).pop(true),
+              child: Text(actionLabel),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (confirmed != true || !context.mounted) {
+      return;
+    }
+    try {
+      if (leaving) {
+        await repo.leaveChat(chat.chatId);
+      } else if (removeFromChatList) {
+        await repo.deleteChat(chat.chatId, revoke: revoke);
+      } else {
+        await repo.clearChatHistory(chat.chatId, revoke: revoke);
+      }
+    } catch (error) {
+      if (!context.mounted) {
+        return;
+      }
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(presentableError(error))));
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final ext = Theme.of(context).extension<ZThemeExtension>()!;
@@ -37,10 +280,12 @@ class _ChatsScreenState extends State<ChatsScreen> {
       builder: (context, _) {
         final chats = _controller.visibleChats;
         final storyPreviews = _storiesController.previews;
+        final topPad = MediaQuery.of(context).padding.top + 56;
 
         return Scaffold(
           backgroundColor: ext.windowBgGrey,
-          appBar: const ZenogramAppBar(),
+          extendBodyBehindAppBar: true,
+          appBar: ZenogramAppBar(onTransferTap: widget.onOpenStorage),
           body: NotificationListener<ScrollEndNotification>(
             onNotification: (notification) {
               if (notification.metrics.pixels >=
@@ -56,8 +301,11 @@ class _ChatsScreenState extends State<ChatsScreen> {
               slivers: [
                 SliverToBoxAdapter(
                   child: Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
-                    child: _SearchPill(ext: ext, label: 'Search'),
+                    padding: EdgeInsets.fromLTRB(16, topPad + 10, 16, 0),
+                    child: GestureDetector(
+                      onTap: widget.onOpenSearch,
+                      child: _SearchPill(ext: ext, label: 'Search'),
+                    ),
                   ),
                 ),
                 if (storyPreviews.isNotEmpty)
@@ -83,7 +331,18 @@ class _ChatsScreenState extends State<ChatsScreen> {
                       16,
                       0,
                     ),
-                    child: _FolderStrip(controller: _controller),
+                    child: _FolderStrip(
+                      controller: _controller,
+                      onCreateFolder: () => _openFolderEditor(null, null),
+                      onEditFolder: (folder) =>
+                          _openFolderEditor(folder.folderId, folder.title),
+                    ),
+                  ),
+                ),
+                SliverToBoxAdapter(
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+                    child: _TypeFilterStrip(controller: _controller),
                   ),
                 ),
                 switch (_controller.status) {
@@ -108,15 +367,17 @@ class _ChatsScreenState extends State<ChatsScreen> {
                           );
                         }
 
+                        final chat = chats[index];
                         return _ChatTile(
-                          chat: chats[index],
+                          chat: chat,
                           ext: ext,
                           onTap: () => Navigator.of(context).push(
                             MaterialPageRoute<void>(
-                              builder: (_) =>
-                                  ChatThreadScreen(chat: chats[index]),
+                              builder: (_) => ChatThreadScreen(chat: chat),
                             ),
                           ),
+                          onLongPress: () =>
+                              _openChatActions(context, chat, ext),
                         );
                       },
                     ),
@@ -162,9 +423,9 @@ class _ChatsScreenState extends State<ChatsScreen> {
                       ext: ext,
                       icon: Icons.error_outline_rounded,
                       title: 'Chat list unavailable',
-                      message:
-                          _controller.errorMessage ??
-                          'An unknown error blocked chat loading.',
+                      message: _controller.errorMessage == null
+                          ? 'An unknown error blocked chat loading.'
+                          : presentableError(_controller.errorMessage!),
                     ),
                   ),
                   ChatListStatus.bootstrapping || ChatListStatus.loading =>
@@ -173,8 +434,46 @@ class _ChatsScreenState extends State<ChatsScreen> {
               ],
             ),
           ),
+          floatingActionButton: FloatingActionButton(
+            onPressed: _openNewChatSheet,
+            tooltip: 'New chat',
+            child: const Icon(Icons.chat_rounded),
+          ),
         );
       },
+    );
+  }
+
+  Future<void> _openFolderEditor(int? folderId, String? title) async {
+    final changed = await Navigator.of(context).push<bool>(
+      MaterialPageRoute<bool>(
+        builder: (_) =>
+            FolderEditorScreen(folderId: folderId, folderTitle: title),
+      ),
+    );
+    if (changed != true || !mounted) {
+      return;
+    }
+    final selected = _controller.selectedFolderId;
+    if (selected != null &&
+        !_controller.availableFolders.any(
+          (folder) => folder.folderId == selected,
+        )) {
+      _controller.selectFolder(null);
+    }
+  }
+
+  Future<void> _openNewChatSheet() async {
+    final chat = await showGlassSheet<ChatSummary>(
+      context: context,
+      isScrollControlled: true,
+      builder: (context) => const _NewChatSheet(),
+    );
+    if (chat == null || !mounted) {
+      return;
+    }
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(builder: (_) => ChatThreadScreen(chat: chat)),
     );
   }
 
@@ -187,10 +486,258 @@ class _ChatsScreenState extends State<ChatsScreen> {
   }
 }
 
+class _NewChatSheet extends StatefulWidget {
+  const _NewChatSheet();
+
+  @override
+  State<_NewChatSheet> createState() => _NewChatSheetState();
+}
+
+class _NewChatSheetState extends State<_NewChatSheet> {
+  final _usernameController = TextEditingController();
+  final _phoneController = TextEditingController();
+  final _firstNameController = TextEditingController();
+  final _lastNameController = TextEditingController();
+
+  String? _error;
+  bool _busy = false;
+
+  @override
+  void dispose() {
+    _usernameController.dispose();
+    _phoneController.dispose();
+    _firstNameController.dispose();
+    _lastNameController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _lookupUsername() async {
+    final error = validateUsername(_usernameController.text);
+    if (error != null) {
+      setState(() => _error = error);
+      return;
+    }
+    setState(() {
+      _error = null;
+      _busy = true;
+    });
+    ChatSummary? chat;
+    try {
+      chat = await TelegramChatRepository.instance().resolvePublicChat(
+        normalizeUsername(_usernameController.text),
+      );
+    } catch (error) {
+      if (mounted) {
+        setState(() {
+          _error = presentableError(error);
+          _busy = false;
+        });
+      }
+      return;
+    }
+    if (!mounted) {
+      return;
+    }
+    if (chat == null) {
+      setState(() {
+        _error = 'No Telegram user has that username.';
+        _busy = false;
+      });
+      return;
+    }
+    Navigator.of(context).pop(chat);
+  }
+
+  Future<void> _addContact() async {
+    final error = validateNewContact(
+      phoneNumber: _phoneController.text,
+      firstName: _firstNameController.text,
+    );
+    if (error != null) {
+      setState(() => _error = error);
+      return;
+    }
+    setState(() {
+      _error = null;
+      _busy = true;
+    });
+    ChatSummary? chat;
+    try {
+      chat = await TelegramChatRepository.instance().importContact(
+        phoneNumber: normalizePhoneNumber(_phoneController.text),
+        firstName: _firstNameController.text.trim(),
+        lastName: _lastNameController.text.trim(),
+      );
+    } catch (error) {
+      if (mounted) {
+        setState(() {
+          _error = presentableError(error);
+          _busy = false;
+        });
+      }
+      return;
+    }
+    if (!mounted) {
+      return;
+    }
+    if (chat == null) {
+      setState(() {
+        _error = 'That number is not on Telegram yet.';
+        _busy = false;
+      });
+      return;
+    }
+    Navigator.of(context).pop(chat);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final ext = Theme.of(context).extension<ZThemeExtension>()!;
+    return SafeArea(
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(
+          16,
+          8,
+          16,
+          24 + MediaQuery.of(context).viewInsets.bottom,
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    'New chat',
+                    style: TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w700,
+                      color: ext.textPrimary,
+                    ),
+                  ),
+                ),
+                TextButton.icon(
+                  onPressed: _busy
+                      ? null
+                      : () {
+                          Navigator.of(context).pop();
+                          Navigator.of(context).push(
+                            MaterialPageRoute<void>(
+                              builder: (_) => const ContactsScreen(),
+                            ),
+                          );
+                        },
+                  icon: const Icon(Icons.contacts_rounded, size: 18),
+                  label: const Text('Contacts'),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _usernameController,
+              enabled: !_busy,
+              decoration: const InputDecoration(
+                labelText: 'Username',
+                hintText: '@username',
+                border: OutlineInputBorder(),
+              ),
+              textInputAction: TextInputAction.go,
+              onSubmitted: (_) => _lookupUsername(),
+            ),
+            const SizedBox(height: 8),
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton.tonal(
+                onPressed: _busy ? null : _lookupUsername,
+                child: const Text('Find by username'),
+              ),
+            ),
+            const SizedBox(height: 12),
+            Text(
+              'Or add a contact',
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+                color: ext.textSecondary,
+              ),
+            ),
+            const SizedBox(height: 8),
+            TextField(
+              controller: _phoneController,
+              enabled: !_busy,
+              decoration: const InputDecoration(
+                labelText: 'Phone number',
+                hintText: '+1 555 123 4567',
+                border: OutlineInputBorder(),
+              ),
+              keyboardType: TextInputType.phone,
+            ),
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                Expanded(
+                  child: TextField(
+                    controller: _firstNameController,
+                    enabled: !_busy,
+                    decoration: const InputDecoration(
+                      labelText: 'First name',
+                      border: OutlineInputBorder(),
+                    ),
+                    textCapitalization: TextCapitalization.words,
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: TextField(
+                    controller: _lastNameController,
+                    enabled: !_busy,
+                    decoration: const InputDecoration(
+                      labelText: 'Last name',
+                      border: OutlineInputBorder(),
+                    ),
+                    textCapitalization: TextCapitalization.words,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton(
+                onPressed: _busy ? null : _addContact,
+                child: Text(_busy ? 'Working…' : 'Add and open chat'),
+              ),
+            ),
+            if (_error != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Text(
+                  _error!,
+                  style: TextStyle(
+                    color: Theme.of(context).colorScheme.error,
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 class _FolderStrip extends StatelessWidget {
-  const _FolderStrip({required this.controller});
+  const _FolderStrip({
+    required this.controller,
+    required this.onCreateFolder,
+    required this.onEditFolder,
+  });
 
   final ChatListController controller;
+  final VoidCallback onCreateFolder;
+  final void Function(ChatFolderSummary folder) onEditFolder;
 
   @override
   Widget build(BuildContext context) {
@@ -210,16 +757,55 @@ class _FolderStrip extends StatelessWidget {
               onTap: () => controller.selectFolder(null),
             );
           }
+          if (index == folders.length + 1) {
+            return _Chip(
+              active: false,
+              label: '+ New',
+              ext: ext,
+              onTap: onCreateFolder,
+            );
+          }
           final folder = folders[index - 1];
           return _Chip(
             active: controller.selectedFolderId == folder.folderId,
             label: folder.title,
             ext: ext,
             onTap: () => controller.selectFolder(folder.folderId),
+            onLongPress: folder.isArchived ? null : () => onEditFolder(folder),
           );
         },
         separatorBuilder: (_, _) => const SizedBox(width: 8),
-        itemCount: folders.length + 1,
+        itemCount: folders.length + 2,
+      ),
+    );
+  }
+}
+
+class _TypeFilterStrip extends StatelessWidget {
+  const _TypeFilterStrip({required this.controller});
+
+  final ChatListController controller;
+
+  @override
+  Widget build(BuildContext context) {
+    final ext = Theme.of(context).extension<ZThemeExtension>()!;
+    final filters = ChatListFilter.values;
+
+    return SizedBox(
+      height: 38,
+      child: ListView.separated(
+        scrollDirection: Axis.horizontal,
+        itemBuilder: (context, index) {
+          final filter = filters[index];
+          return _Chip(
+            active: controller.filter == filter,
+            label: filter.label,
+            ext: ext,
+            onTap: () => controller.setFilter(filter),
+          );
+        },
+        separatorBuilder: (_, _) => const SizedBox(width: 8),
+        itemCount: filters.length,
       ),
     );
   }
@@ -231,17 +817,20 @@ class _Chip extends StatelessWidget {
     required this.label,
     required this.ext,
     required this.onTap,
+    this.onLongPress,
   });
 
   final bool active;
   final String label;
   final ZThemeExtension ext;
   final VoidCallback onTap;
+  final VoidCallback? onLongPress;
 
   @override
   Widget build(BuildContext context) {
     return GestureDetector(
       onTap: onTap,
+      onLongPress: onLongPress,
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 180),
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
@@ -402,11 +991,17 @@ class _StateCard extends StatelessWidget {
 }
 
 class _ChatTile extends StatelessWidget {
-  const _ChatTile({required this.chat, required this.ext, required this.onTap});
+  const _ChatTile({
+    required this.chat,
+    required this.ext,
+    required this.onTap,
+    this.onLongPress,
+  });
 
   final ChatSummary chat;
   final ZThemeExtension ext;
   final VoidCallback onTap;
+  final VoidCallback? onLongPress;
 
   @override
   Widget build(BuildContext context) {
@@ -419,28 +1014,12 @@ class _ChatTile extends StatelessWidget {
 
     return InkWell(
       onTap: onTap,
+      onLongPress: onLongPress,
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
         child: Row(
           children: [
-            Container(
-              width: 54,
-              height: 54,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: chat.avatarColor,
-              ),
-              child: Center(
-                child: Text(
-                  chat.avatarLabel,
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 20,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ),
-            ),
+            _ChatAvatar(chat: chat),
             const SizedBox(width: 12),
             Expanded(
               child: Column(
@@ -498,15 +1077,39 @@ class _ChatTile extends StatelessWidget {
                   Row(
                     children: [
                       Expanded(
-                        child: Text(
-                          chat.preview,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 14,
-                            color: ext.textSecondary,
-                          ),
-                        ),
+                        child: chat.hasDraft
+                            ? Text.rich(
+                                TextSpan(
+                                  children: [
+                                    TextSpan(
+                                      text: 'Draft: ',
+                                      style: TextStyle(
+                                        fontSize: 14,
+                                        fontWeight: FontWeight.w600,
+                                        color: ext.accentPrimary,
+                                      ),
+                                    ),
+                                    TextSpan(
+                                      text: chat.preview,
+                                      style: TextStyle(
+                                        fontSize: 14,
+                                        color: ext.textSecondary,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              )
+                            : Text(
+                                chat.preview,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 14,
+                                  color: ext.textSecondary,
+                                ),
+                              ),
                       ),
                       if (chat.isPinned && chat.unreadCount == 0)
                         Icon(
@@ -528,7 +1131,9 @@ class _ChatTile extends StatelessWidget {
                             borderRadius: BorderRadius.circular(12),
                           ),
                           child: Text(
-                            '${chat.unreadCount}',
+                            chat.unreadCount > 99
+                                ? '99+'
+                                : '${chat.unreadCount}',
                             style: const TextStyle(
                               color: Colors.white,
                               fontSize: 11,
@@ -668,6 +1273,84 @@ class _StoryStrip extends StatelessWidget {
           );
         },
       ),
+    );
+  }
+}
+
+class _ChatAvatar extends StatelessWidget {
+  const _ChatAvatar({required this.chat});
+
+  final ChatSummary chat;
+
+  @override
+  Widget build(BuildContext context) {
+    final photoPath = chat.photoPath;
+    if (photoPath == null || photoPath.isEmpty) {
+      return Container(
+        width: 54,
+        height: 54,
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          color: chat.avatarColor,
+        ),
+        child: Center(
+          child: Text(
+            chat.avatarLabel,
+            style: const TextStyle(
+              color: Colors.white,
+              fontSize: 20,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ),
+      );
+    }
+    return Container(
+      width: 54,
+      height: 54,
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        color: chat.avatarColor,
+        image: DecorationImage(
+          image: FileImage(File(photoPath)),
+          fit: BoxFit.cover,
+          onError: (_, _) {},
+        ),
+      ),
+    );
+  }
+}
+
+enum _ChatListAction { markRead, pin, mute, archive, clearHistory, deleteChat }
+
+class _ChatListActionTile extends StatelessWidget {
+  const _ChatListActionTile({
+    required this.icon,
+    required this.label,
+    required this.onTap,
+    this.destructive = false,
+  });
+
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
+  final bool destructive;
+
+  @override
+  Widget build(BuildContext context) {
+    final ext = Theme.of(context).extension<ZThemeExtension>()!;
+    final color = destructive ? ext.accentDanger : ext.textPrimary;
+    return ListTile(
+      leading: Icon(icon, color: color),
+      title: Text(
+        label,
+        style: TextStyle(
+          fontSize: 15,
+          fontWeight: FontWeight.w600,
+          color: color,
+        ),
+      ),
+      onTap: onTap,
     );
   }
 }

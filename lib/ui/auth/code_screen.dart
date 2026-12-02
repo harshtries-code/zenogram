@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:zenogram/core/theme/app_theme.dart';
@@ -17,12 +19,48 @@ class _CodeScreenState extends State<CodeScreen> {
   final TextEditingController _codeController = TextEditingController();
   final FocusNode _focusNode = FocusNode();
   final AuthController _auth = AuthController.instance();
+  Timer? _resendTimer;
+  int _resendCooldownSeconds = 60;
+
+  @override
+  void initState() {
+    super.initState();
+    _startResendCooldown();
+  }
 
   @override
   void dispose() {
+    _resendTimer?.cancel();
     _codeController.dispose();
     _focusNode.dispose();
     super.dispose();
+  }
+
+  void _startResendCooldown() {
+    _resendTimer?.cancel();
+    setState(() => _resendCooldownSeconds = 60);
+    _resendTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
+      if (!mounted) {
+        timer.cancel();
+        return;
+      }
+      if (_resendCooldownSeconds <= 1) {
+        timer.cancel();
+        setState(() => _resendCooldownSeconds = 0);
+        return;
+      }
+      setState(() => _resendCooldownSeconds -= 1);
+    });
+  }
+
+  Future<void> _resend() async {
+    await _auth.resendCode();
+    if (!mounted) {
+      return;
+    }
+    if (_auth.lastError == null) {
+      _startResendCooldown();
+    }
   }
 
   Future<void> _submit() async {
@@ -75,8 +113,14 @@ class _CodeScreenState extends State<CodeScreen> {
               ),
               const SizedBox(height: 10),
               TextButton(
-                onPressed: _auth.isBusy ? null : _auth.resendCode,
-                child: const Text('Send code again'),
+                onPressed: _auth.isBusy || _resendCooldownSeconds > 0
+                    ? null
+                    : _resend,
+                child: Text(
+                  _resendCooldownSeconds > 0
+                      ? 'Send code again in ${_resendCooldownSeconds ~/ 60}:${(_resendCooldownSeconds % 60).toString().padLeft(2, '0')}'
+                      : 'Send code again',
+                ),
               ),
             ],
           ),

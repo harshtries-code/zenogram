@@ -21,12 +21,7 @@ class TelegramSessionSummary {
   final bool isPremium;
 }
 
-enum TelegramConversationType {
-  privateChat,
-  group,
-  channel,
-  bot,
-}
+enum TelegramConversationType { privateChat, group, channel, bot }
 
 class TelegramChatFolderSummary {
   const TelegramChatFolderSummary({
@@ -53,9 +48,11 @@ class TelegramChatSummary {
     required this.isPinned,
     required this.type,
     required this.avatarLabel,
+    this.photoPath,
     required this.isArchived,
     required this.folderIds,
     this.peerUserId,
+    this.hasDraft = false,
   });
 
   final int chatId;
@@ -67,9 +64,11 @@ class TelegramChatSummary {
   final bool isPinned;
   final TelegramConversationType type;
   final String avatarLabel;
+  final String? photoPath;
   final bool isArchived;
   final List<int> folderIds;
   final int? peerUserId;
+  final bool hasDraft;
 }
 
 abstract class TelegramClient {
@@ -92,92 +91,15 @@ abstract class TelegramClient {
   Future<void> resendCode();
   Future<void> loadMoreChats();
   Future<void> logout({required int accountId});
-}
-
-class UnimplementedTelegramClient implements TelegramClient {
-  final _authStateController = StreamController<TelegramAuthState>.broadcast();
-  final _sessionsController =
-      StreamController<List<TelegramSessionSummary>>.broadcast();
-  final _chatsController =
-      StreamController<List<TelegramChatSummary>>.broadcast();
-  final _foldersController =
-      StreamController<List<TelegramChatFolderSummary>>.broadcast();
-
-  TelegramAuthState _currentAuthState = TelegramAuthState.uninitialized;
-  final List<TelegramSessionSummary> _currentSessions = const [];
-  final List<TelegramChatSummary> _currentChats = const [];
-  final List<TelegramChatFolderSummary> _currentFolders = const [];
-
-  @override
-  bool get supportsPlatform => true;
-
-  @override
-  String? get unsupportedReason => null;
-
-  @override
-  TelegramAuthState get currentAuthState => _currentAuthState;
-
-  @override
-  List<TelegramSessionSummary> get currentSessions => _currentSessions;
-
-  @override
-  List<TelegramChatSummary> get currentChats => _currentChats;
-
-  @override
-  List<TelegramChatFolderSummary> get currentChatFolders => _currentFolders;
-
-  @override
-  Stream<TelegramAuthState> authStateStream() => _authStateController.stream;
-
-  @override
-  Stream<List<TelegramSessionSummary>> sessionsStream() =>
-      _sessionsController.stream;
-
-  @override
-  Stream<List<TelegramChatSummary>> chatsStream() => _chatsController.stream;
-
-  @override
-  Stream<List<TelegramChatFolderSummary>> chatFoldersStream() =>
-      _foldersController.stream;
-
-  @override
-  Future<void> initialize() async {
-    _currentAuthState = TelegramAuthState.loggedOut;
-    _authStateController.add(_currentAuthState);
-    _sessionsController.add(_currentSessions);
-    _chatsController.add(_currentChats);
-    _foldersController.add(_currentFolders);
-  }
-
-  @override
-  Future<void> submitPhoneNumber(String phoneNumber) {
-    throw UnimplementedError('TDLib integration is not wired yet.');
-  }
-
-  @override
-  Future<void> submitCode(String code) {
-    throw UnimplementedError('TDLib integration is not wired yet.');
-  }
-
-  @override
-  Future<void> submitPassword(String password) {
-    throw UnimplementedError('TDLib integration is not wired yet.');
-  }
-
-  @override
-  Future<void> resendCode() {
-    throw UnimplementedError('TDLib integration is not wired yet.');
-  }
-
-  @override
-  Future<void> loadMoreChats() {
-    throw UnimplementedError('TDLib integration is not wired yet.');
-  }
-
-  @override
-  Future<void> logout({required int accountId}) {
-    throw UnimplementedError('TDLib integration is not wired yet.');
-  }
+  Future<void> setChatPinned(int chatId, bool pinned);
+  Future<void> setChatMuted(int chatId, bool muted);
+  Future<void> setChatArchived(int chatId, bool archived);
+  Future<TelegramChatSummary?> resolvePublicChat(String username);
+  Future<TelegramChatSummary?> importContact({
+    required String phoneNumber,
+    required String firstName,
+    required String lastName,
+  });
 }
 
 class UnsupportedPlatformTelegramClient implements TelegramClient {
@@ -236,4 +158,23 @@ class UnsupportedPlatformTelegramClient implements TelegramClient {
 
   @override
   Future<void> logout({required int accountId}) async {}
+
+  @override
+  Future<void> setChatPinned(int chatId, bool pinned) async {}
+
+  @override
+  Future<void> setChatMuted(int chatId, bool muted) async {}
+
+  @override
+  Future<void> setChatArchived(int chatId, bool archived) async {}
+
+  @override
+  Future<TelegramChatSummary?> resolvePublicChat(String username) async => null;
+
+  @override
+  Future<TelegramChatSummary?> importContact({
+    required String phoneNumber,
+    required String firstName,
+    required String lastName,
+  }) async => null;
 }

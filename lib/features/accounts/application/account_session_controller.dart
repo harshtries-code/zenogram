@@ -12,9 +12,9 @@ class AccountSessionController extends ChangeNotifier {
     TelegramClient? telegramClient,
     AccountSessionStore? store,
     TelegramRuntimeManager? runtimeManager,
-  })  : _telegramClient = telegramClient,
-        _store = store,
-        _runtimeManager = runtimeManager;
+  }) : _telegramClient = telegramClient,
+       _store = store,
+       _runtimeManager = runtimeManager;
 
   factory AccountSessionController.instance() {
     return _instance ??= AccountSessionController(
@@ -58,7 +58,9 @@ class AccountSessionController extends ChangeNotifier {
     final telegramClient = _telegramClient;
     final store = _store;
     if (telegramClient == null || store == null) {
-      throw StateError('Legacy account session controller dependencies missing.');
+      throw StateError(
+        'Legacy account session controller dependencies missing.',
+      );
     }
 
     final persisted = await store.load();
@@ -203,11 +205,11 @@ class AccountSessionController extends ChangeNotifier {
         )
         .toList(growable: false);
 
-    final fallbackSelected =
-        nextSessions.isEmpty ? null : nextSessions.first.accountId;
-    _selectedAccountId = nextSessions.any(
-      (session) => session.accountId == _selectedAccountId,
-    )
+    final fallbackSelected = nextSessions.isEmpty
+        ? null
+        : nextSessions.first.accountId;
+    _selectedAccountId =
+        nextSessions.any((session) => session.accountId == _selectedAccountId)
         ? _selectedAccountId
         : fallbackSelected;
 
@@ -216,7 +218,9 @@ class AccountSessionController extends ChangeNotifier {
       selectedAccountId: _selectedAccountId,
     );
     notifyListeners();
-    unawaited(_persistLegacy());
+    // Best effort: SharedPreferences failures must not crash the
+    // session listener.
+    unawaited(_persistLegacy().then((_) {}, onError: (_) {}));
   }
 
   List<AccountSession> _applySelection(

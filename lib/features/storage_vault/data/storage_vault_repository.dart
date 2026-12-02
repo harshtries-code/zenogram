@@ -1,9 +1,17 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
 
+import 'package:crypto/crypto.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
+import 'package:zenogram/core/async/concurrency.dart';
+import 'package:zenogram/core/crypto/streaming_sha256.dart';
+import 'package:zenogram/core/errors/presentable_error.dart';
+import 'package:zenogram/core/notifications/zenogram_notifications.dart';
+import 'package:zenogram/core/settings/app_settings.dart';
+import 'package:zenogram/core/settings/app_settings_controller.dart';
 import 'package:zenogram/core/telegram/tdlib_bridge.dart';
 import 'package:zenogram/core/telegram/telegram_service_locator.dart';
 import 'package:zenogram/features/storage_vault/data/vault_manifest_codec.dart';
@@ -23,15 +31,19 @@ abstract class StorageVaultRepository {
   Future<void> uploadFiles(List<String> filePaths);
   Future<void> uploadFolder(String directoryPath);
   Future<VaultEntry> ensureEntryAvailable(VaultEntry entry);
-  Future<String> restoreEntry(
-    VaultEntry entry, {
-    String? destinationDirectory,
-  });
+  Future<String> restoreEntry(VaultEntry entry, {String? destinationDirectory});
   Future<void> deleteEntries(List<VaultEntry> entries);
+
+  /// Renames the entry with [entryId] by rewriting its vault manifest.
+  ///
+  /// Works at any folder depth. Throws a [StateError] for files that
+  /// were stored directly without a manifest.
+  Future<void> renameEntry({required String entryId, required String title});
 }
 
 class TelegramStorageVaultRepository implements StorageVaultRepository {
-  TelegramStorageVaultRepository._({required TdlibBridge bridge}) : _bridge = bridge {
+  TelegramStorageVaultRepository._({required TdlibBridge bridge})
+    : _bridge = bridge {
     _updatesSubscription = _bridge.updates.listen(_handleUpdate);
     TelegramServiceLocator.instance.runtime.addListener(_handleRuntimeChanged);
   }
@@ -48,8 +60,10 @@ class TelegramStorageVaultRepository implements StorageVaultRepository {
 
   static const int _historyPageSize = 120;
   static const int _directUploadLimitBytes = 1900 * 1024 * 1024;
+  static const int _directUploadLimitPremiumBytes = 3900 * 1024 * 1024;
   static const int _chunkSizeBytes = 256 * 1024 * 1024;
   static const int _streamBufferBytes = 1024 * 1024;
+  static const int _maxManifestTextBytes = 3800;
   static const String _chunkFilePrefix = '.zenogram_chunk_';
 
   final TdlibBridge _bridge;
@@ -61,6 +75,7 @@ class TelegramStorageVaultRepository implements StorageVaultRepository {
   final Map<int, Map<String, dynamic>> _rootMessagesById = {};
   final Map<int, _PendingMessageSend> _pendingSends = {};
   final Map<int, _TrackedFileTransfer> _trackedFileTransfers = {};
+  final Map<int, DateTime> _transferProgressAt = {};
 
   StreamSubscription<Map<String, dynamic>>? _updatesSubscription;
   Timer? _refreshDebounce;
@@ -159,39 +174,50 @@ class TelegramStorageVaultRepository implements StorageVaultRepository {
   @override
   Future<void> uploadFiles(List<String> filePaths) async {
     final chatId = await _ensureSavedMessagesChatId();
+    final mode = AppSettingsController.instance.settings.transferMode;
     _autoRefreshSuspended = true;
     try {
-      for (final path in filePaths) {
-        final file = File(path);
-        if (!file.existsSync()) {
-          continue;
-        }
-        final sizeBytes = await file.length();
-        final transferId = _beginTransfer(
-          kind: VaultTransferKind.upload,
-          label: p.basename(path),
-          totalBytes: sizeBytes,
-          detail: 'Preparing upload',
-        );
-        try {
-          final uploaded = await _uploadStandaloneFile(
-            chatId: chatId,
-            sourceFile: file,
-            transferId: transferId,
-          );
-          _completeTransfer(
-            transferId,
-            completedBytes: sizeBytes,
-            detail: 'Uploaded ${uploaded.title}',
-          );
-        } catch (error) {
-          _failTransfer(transferId, error.toString());
-          rethrow;
-        }
-      }
+      await runWithParallelLimit(
+        mode == TransferMode.turbo ? 3 : 1,
+        filePaths
+            .map(
+              (path) =>
+                  () => _uploadOneFile(chatId, path),
+            )
+            .toList(),
+      );
     } finally {
       _autoRefreshSuspended = false;
       await refresh();
+    }
+  }
+
+  Future<void> _uploadOneFile(int chatId, String path) async {
+    final file = File(path);
+    if (!file.existsSync()) {
+      return;
+    }
+    final sizeBytes = await file.length();
+    final transferId = _beginTransfer(
+      kind: VaultTransferKind.upload,
+      label: p.basename(path),
+      totalBytes: sizeBytes,
+      detail: 'Preparing upload',
+    );
+    try {
+      final uploaded = await _uploadStandaloneFile(
+        chatId: chatId,
+        sourceFile: file,
+        transferId: transferId,
+      );
+      _completeTransfer(
+        transferId,
+        completedBytes: sizeBytes,
+        detail: 'Uploaded ${uploaded.title}',
+      );
+    } catch (error) {
+      _failTransfer(transferId, error.toString());
+      rethrow;
     }
   }
 
@@ -203,6 +229,13 @@ class TelegramStorageVaultRepository implements StorageVaultRepository {
     }
 
     final files = await _listFiles(directory);
+    if (_estimateFolderManifestSize(files, directory.path) >
+        _maxManifestTextBytes) {
+      throw StateError(
+        'This folder has too many files for one vault manifest. '
+        'Split it into smaller folders and upload them separately.',
+      );
+    }
     final totalBytes = await _totalSize(files);
     final transferId = _beginTransfer(
       kind: VaultTransferKind.upload,
@@ -213,9 +246,9 @@ class TelegramStorageVaultRepository implements StorageVaultRepository {
     final chatId = await _ensureSavedMessagesChatId();
 
     _autoRefreshSuspended = true;
+    final flatChildren = <VaultEntry>[];
     try {
       var committedBytes = 0;
-      final flatChildren = <VaultEntry>[];
       for (final file in files) {
         final relativePath = p.relative(file.path, from: directory.path);
         final child = await _uploadFileForFolder(
@@ -254,6 +287,13 @@ class TelegramStorageVaultRepository implements StorageVaultRepository {
       );
     } catch (error) {
       _failTransfer(transferId, error.toString());
+      await _deleteMessagesBestEffort(
+        chatId,
+        flatChildren
+            .expand((entry) => entry.deleteMessageIds)
+            .whereType<int>()
+            .toList(growable: false),
+      );
       rethrow;
     } finally {
       _autoRefreshSuspended = false;
@@ -395,13 +435,68 @@ class TelegramStorageVaultRepository implements StorageVaultRepository {
     }
   }
 
+  @override
+  Future<void> renameEntry({
+    required String entryId,
+    required String title,
+  }) async {
+    final normalized = title.trim();
+    if (normalized.isEmpty) {
+      throw StateError('Enter a name.');
+    }
+    VaultEntry? root;
+    for (final entry in currentEntries) {
+      if (_containsEntry(entry, entryId)) {
+        root = entry;
+        break;
+      }
+    }
+    if (root == null) {
+      throw StateError('Entry not found in the vault.');
+    }
+    final manifestMessageId = root.manifestMessageId;
+    if (manifestMessageId == null) {
+      throw StateError('This file was stored directly and cannot be renamed.');
+    }
+    final renamed = VaultManifestCodec.renameInTree(root, entryId, normalized);
+    final chatId = await _ensureSavedMessagesChatId();
+    _autoRefreshSuspended = true;
+    try {
+      final response = await _bridge.request({
+        '@type': 'editMessageText',
+        'chat_id': chatId,
+        'message_id': manifestMessageId,
+        'input_message_content': {
+          '@type': 'inputMessageText',
+          'text': {
+            '@type': 'formattedText',
+            'text': VaultManifestCodec.encodeManifest(renamed),
+          },
+          'link_preview_options': null,
+          'clear_draft': false,
+        },
+      });
+      _throwIfError(response);
+    } finally {
+      _autoRefreshSuspended = false;
+      await refresh();
+    }
+  }
+
+  bool _containsEntry(VaultEntry entry, String entryId) {
+    if (entry.id == entryId) {
+      return true;
+    }
+    return entry.children.any((child) => _containsEntry(child, entryId));
+  }
+
   Future<VaultEntry> _uploadStandaloneFile({
     required int chatId,
     required File sourceFile,
     required String transferId,
   }) async {
     final sizeBytes = await sourceFile.length();
-    if (sizeBytes > _directUploadLimitBytes) {
+    if (sizeBytes > _effectiveDirectUploadLimit) {
       return _uploadChunkedFile(
         chatId: chatId,
         sourceFile: sourceFile,
@@ -436,7 +531,7 @@ class TelegramStorageVaultRepository implements StorageVaultRepository {
     required int committedBytes,
   }) async {
     final sizeBytes = await sourceFile.length();
-    if (sizeBytes > _directUploadLimitBytes) {
+    if (sizeBytes > _effectiveDirectUploadLimit) {
       return _uploadChunkedFile(
         chatId: chatId,
         sourceFile: sourceFile,
@@ -457,7 +552,9 @@ class TelegramStorageVaultRepository implements StorageVaultRepository {
     );
     final entry = _directEntryFromMessage(finalMessage);
     if (entry == null) {
-      throw StateError('Folder file upload did not resolve into a vault entry.');
+      throw StateError(
+        'Folder file upload did not resolve into a vault entry.',
+      );
     }
     return entry.copyWith(
       id: 'folder_child_${relativePath.replaceAll('\\', '/')}',
@@ -477,9 +574,13 @@ class TelegramStorageVaultRepository implements StorageVaultRepository {
     final manifestId = _newManifestId();
     final sizeBytes = await sourceFile.length();
     final chunkMessageIds = <int>[];
+    final chunkSha256 = <String>[];
+    final totalCollector = DigestCollector();
+    final totalHash = sha256.startChunkedConversion(totalCollector);
     var uploadedBytes = committedBytes;
     final input = await sourceFile.open();
     final tempDirectory = await getTemporaryDirectory();
+    File? pendingChunkFile;
 
     try {
       var remaining = sizeBytes;
@@ -493,11 +594,21 @@ class TelegramStorageVaultRepository implements StorageVaultRepository {
           ),
         );
         await chunkFile.parent.create(recursive: true);
+        final chunkCollector = DigestCollector();
+        final chunkHash = sha256.startChunkedConversion(chunkCollector);
         await _writeChunk(
           input: input,
           output: chunkFile,
           length: chunkLength,
+          hashSinks: [chunkHash, totalHash],
         );
+        chunkHash.close();
+        final chunkDigest = chunkCollector.value;
+        if (chunkDigest == null) {
+          throw StateError('Hashing failed while creating a chunk.');
+        }
+        chunkSha256.add(chunkDigest.toString());
+        pendingChunkFile = chunkFile;
         final finalChunkMessage = await _sendMessageAndAwaitFinal(
           chatId: chatId,
           inputMessageContent: _documentInputContent(chunkFile.path),
@@ -508,7 +619,9 @@ class TelegramStorageVaultRepository implements StorageVaultRepository {
         );
         final chunkMessageId = finalChunkMessage['id'] as int?;
         if (chunkMessageId == null) {
-          throw StateError('Chunk upload completed without a final message id.');
+          throw StateError(
+            'Chunk upload completed without a final message id.',
+          );
         }
         chunkMessageIds.add(chunkMessageId);
         uploadedBytes += chunkLength;
@@ -517,35 +630,56 @@ class TelegramStorageVaultRepository implements StorageVaultRepository {
         if (await chunkFile.exists()) {
           await chunkFile.delete();
         }
+        pendingChunkFile = null;
       }
+    } catch (error) {
+      final leftover = pendingChunkFile;
+      pendingChunkFile = null;
+      if (leftover != null && await leftover.exists()) {
+        try {
+          await leftover.delete();
+        } catch (_) {}
+      }
+      await _deleteMessagesBestEffort(chatId, chunkMessageIds);
+      rethrow;
     } finally {
       await input.close();
     }
+    totalHash.close();
+    final fileDigest = totalCollector.value?.toString();
 
-    final manifestMessage = await _sendMessageAndAwaitFinal(
-      chatId: chatId,
-      inputMessageContent: _textInputContent(
-        VaultManifestCodec.encodeFileManifest(
-          manifestId: manifestId,
-          title: p.basename(sourceFile.path),
-          kind: _kindForPath(sourceFile.path),
-          sizeBytes: sizeBytes,
-          dateSeconds: DateTime.now().millisecondsSinceEpoch ~/ 1000,
-          chunkMessageIds: chunkMessageIds,
+    try {
+      final manifestMessage = await _sendMessageAndAwaitFinal(
+        chatId: chatId,
+        inputMessageContent: _textInputContent(
+          VaultManifestCodec.encodeFileManifest(
+            manifestId: manifestId,
+            title: p.basename(sourceFile.path),
+            kind: _kindForPath(sourceFile.path),
+            sizeBytes: sizeBytes,
+            dateSeconds: DateTime.now().millisecondsSinceEpoch ~/ 1000,
+            chunkMessageIds: chunkMessageIds,
+            chunkSha256: chunkSha256,
+            fileSha256: fileDigest,
+          ),
         ),
-      ),
-    );
-    final manifestEntry = _decodeManifestMessage(manifestMessage);
-    if (manifestEntry == null) {
-      throw StateError('Chunked file manifest was not created correctly.');
+      );
+      final manifestEntry = _decodeManifestMessage(manifestMessage);
+      if (manifestEntry == null) {
+        throw StateError('Chunked file manifest was not created correctly.');
+      }
+      return manifestEntry.entry.copyWith(relativePath: relativePath);
+    } catch (error) {
+      await _deleteMessagesBestEffort(chatId, chunkMessageIds);
+      rethrow;
     }
-    return manifestEntry.entry.copyWith(relativePath: relativePath);
   }
 
   Future<void> _writeChunk({
     required RandomAccessFile input,
     required File output,
     required int length,
+    List<ByteConversionSink> hashSinks = const [],
   }) async {
     final sink = output.openWrite();
     try {
@@ -556,6 +690,9 @@ class TelegramStorageVaultRepository implements StorageVaultRepository {
           throw StateError('Unexpected end of file while creating a chunk.');
         }
         sink.add(block);
+        for (final hashSink in hashSinks) {
+          hashSink.add(block);
+        }
         remaining -= block.length;
       }
     } finally {
@@ -570,7 +707,9 @@ class TelegramStorageVaultRepository implements StorageVaultRepository {
 
     final messageId = entry.messageId;
     if (messageId == null) {
-      throw StateError('Vault entry does not reference a direct Telegram message.');
+      throw StateError(
+        'Vault entry does not reference a direct Telegram message.',
+      );
     }
 
     final chatId = await _ensureSavedMessagesChatId();
@@ -582,7 +721,9 @@ class TelegramStorageVaultRepository implements StorageVaultRepository {
     _throwIfError(response);
     final resolved = _directEntryFromMessage(response);
     if (resolved == null) {
-      throw StateError('Message $messageId is no longer a supported vault item.');
+      throw StateError(
+        'Message $messageId is no longer a supported vault item.',
+      );
     }
     return resolved.copyWith(
       id: entry.id,
@@ -620,13 +761,28 @@ class TelegramStorageVaultRepository implements StorageVaultRepository {
       'priority': 20,
       'synchronous': false,
     });
-    return completer.future.timeout(
-      const Duration(minutes: 20),
-      onTimeout: () {
-        _trackedFileTransfers.remove(fileId);
-        throw TimeoutException('Timed out while downloading file $fileId.');
-      },
-    );
+    _transferProgressAt[fileId] = DateTime.now();
+    try {
+      while (true) {
+        try {
+          return await completer.future.timeout(const Duration(seconds: 15));
+        } on TimeoutException {
+          final lastProgress = _transferProgressAt[fileId];
+          final stalled =
+              lastProgress == null ||
+              DateTime.now().difference(lastProgress) >
+                  const Duration(minutes: 10);
+          if (stalled) {
+            _trackedFileTransfers.remove(fileId);
+            throw TimeoutException(
+              'Download stalled for file $fileId with no progress for 10 minutes.',
+            );
+          }
+        }
+      }
+    } finally {
+      _transferProgressAt.remove(fileId);
+    }
   }
 
   Future<Map<String, dynamic>> _sendMessageAndAwaitFinal({
@@ -668,7 +824,7 @@ class TelegramStorageVaultRepository implements StorageVaultRepository {
       );
     }
 
-    if (pendingMessageId == null || pendingMessageId > 0) {
+    void markSegmentComplete() {
       if (transferId != null && segmentBytes > 0) {
         _updateTransfer(
           transferId,
@@ -679,9 +835,18 @@ class TelegramStorageVaultRepository implements StorageVaultRepository {
           totalBytes: totalTransferBytes,
         );
       }
+    }
+
+    if (pendingMessageId == null) {
+      markSegmentComplete();
       return response;
     }
 
+    // sendMessage returns a temporary id; the server assigns the permanent
+    // one via updateMessageSendSucceeded. Vault manifests must pin the
+    // permanent id, so always wait for the succeeded update. Positive ids
+    // fall back to the immediate response after a short window.
+    final mustAwaitSucceeded = pendingMessageId <= 0;
     final completer = Completer<Map<String, dynamic>>();
     _pendingSends[pendingMessageId] = _PendingMessageSend(
       completer: completer,
@@ -690,13 +855,22 @@ class TelegramStorageVaultRepository implements StorageVaultRepository {
       completedBytesOnSuccess: baseTransferBytes + segmentBytes,
       totalTransferBytes: totalTransferBytes,
     );
-    return completer.future.timeout(
-      const Duration(minutes: 20),
-      onTimeout: () {
-        _pendingSends.remove(pendingMessageId);
-        throw TimeoutException('Timed out while waiting for Telegram to send a message.');
-      },
-    );
+    try {
+      return await completer.future.timeout(
+        mustAwaitSucceeded
+            ? const Duration(minutes: 60)
+            : const Duration(seconds: 30),
+      );
+    } on TimeoutException {
+      _pendingSends.remove(pendingMessageId);
+      if (mustAwaitSucceeded) {
+        throw TimeoutException(
+          'Timed out while waiting for Telegram to send a message.',
+        );
+      }
+      markSegmentComplete();
+      return response;
+    }
   }
 
   Future<String> _restoreEntryToDirectory({
@@ -733,7 +907,8 @@ class TelegramStorageVaultRepository implements StorageVaultRepository {
     }
 
     final resolved = await _resolveDirectEntry(entry);
-    final localPath = resolved.localPath ??
+    final localPath =
+        resolved.localPath ??
         await _downloadTelegramFile(
           fileId: resolved.fileId!,
           transferId: transferId,
@@ -778,7 +953,8 @@ class TelegramStorageVaultRepository implements StorageVaultRepository {
     }
 
     final resolved = await _resolveDirectEntry(entry);
-    final localPath = resolved.localPath ??
+    final localPath =
+        resolved.localPath ??
         await _downloadTelegramFile(
           fileId: resolved.fileId!,
           transferId: transferId,
@@ -812,9 +988,12 @@ class TelegramStorageVaultRepository implements StorageVaultRepository {
         }
         final chunkEntry = _directEntryFromMessage(rawMessage);
         if (chunkEntry == null || chunkEntry.fileId == null) {
-          throw StateError('Chunk message $chunkMessageId is not a downloadable file.');
+          throw StateError(
+            'Chunk message $chunkMessageId is not a downloadable file.',
+          );
         }
-        final localPath = chunkEntry.localPath ??
+        final localPath =
+            chunkEntry.localPath ??
             await _downloadTelegramFile(
               fileId: chunkEntry.fileId!,
               transferId: transferId,
@@ -836,6 +1015,20 @@ class TelegramStorageVaultRepository implements StorageVaultRepository {
       }
     } finally {
       await sink.close();
+    }
+
+    final expectedHash = entry.fileSha256;
+    if (expectedHash != null && expectedHash.isNotEmpty) {
+      final actualHash = await sha256HexOfFile(File(outputPath));
+      if (actualHash != expectedHash.toLowerCase()) {
+        try {
+          await File(outputPath).delete();
+        } catch (_) {}
+        throw StateError(
+          'Restored file failed its integrity check and was discarded. '
+          'Please retry the restore.',
+        );
+      }
     }
   }
 
@@ -903,6 +1096,18 @@ class TelegramStorageVaultRepository implements StorageVaultRepository {
       referencedMessageIds.addAll(decoded.referencedMessageIds);
     }
 
+    final ownedManifestIds = <int>{};
+    for (final manifest in manifestEntries) {
+      _collectChildManifestIds(manifest, ownedManifestIds);
+    }
+    final visibleManifests = manifestEntries
+        .where(
+          (entry) =>
+              entry.manifestMessageId == null ||
+              !ownedManifestIds.contains(entry.manifestMessageId),
+        )
+        .toList(growable: false);
+
     final directEntries = <VaultEntry>[];
     for (final message in sortedMessages) {
       final messageId = message['id'] as int?;
@@ -912,7 +1117,8 @@ class TelegramStorageVaultRepository implements StorageVaultRepository {
       if (referencedMessageIds.contains(messageId)) {
         continue;
       }
-      if (_decodeManifestMessage(message) != null || _isInternalChunkMessage(message)) {
+      if (_decodeManifestMessage(message) != null ||
+          _isInternalChunkMessage(message)) {
         continue;
       }
       final entry = _directEntryFromMessage(message);
@@ -921,9 +1127,18 @@ class TelegramStorageVaultRepository implements StorageVaultRepository {
       }
     }
 
-    _entries = [...manifestEntries, ...directEntries]
+    _entries = [...visibleManifests, ...directEntries]
       ..sort((left, right) => right.dateSeconds.compareTo(left.dateSeconds));
     _entriesController.add(_entries);
+  }
+
+  void _collectChildManifestIds(VaultEntry entry, Set<int> out) {
+    for (final child in entry.children) {
+      if (child.manifestMessageId != null) {
+        out.add(child.manifestMessageId!);
+      }
+      _collectChildManifestIds(child, out);
+    }
   }
 
   DecodedVaultManifest? _decodeManifestMessage(Map<String, dynamic> message) {
@@ -931,15 +1146,13 @@ class TelegramStorageVaultRepository implements StorageVaultRepository {
     if ((content?['@type'] as String?) != 'messageText') {
       return null;
     }
-    final text = (content?['text'] as Map<String, dynamic>?)?['text'] as String?;
+    final text =
+        (content?['text'] as Map<String, dynamic>?)?['text'] as String?;
     final messageId = message['id'] as int?;
     if (text == null || messageId == null) {
       return null;
     }
-    return VaultManifestCodec.decode(
-      manifestMessageId: messageId,
-      text: text,
-    );
+    return VaultManifestCodec.decode(manifestMessageId: messageId, text: text);
   }
 
   VaultEntry? _directEntryFromMessage(Map<String, dynamic>? message) {
@@ -958,10 +1171,13 @@ class TelegramStorageVaultRepository implements StorageVaultRepository {
 
     switch (contentType) {
       case 'messagePhoto':
-        final sizes = (content?['photo'] as Map<String, dynamic>?)?['sizes']
+        final sizes =
+            (content?['photo'] as Map<String, dynamic>?)?['sizes']
                 as List<dynamic>? ??
             const [];
-        final selected = sizes.isEmpty ? null : sizes.last as Map<String, dynamic>?;
+        final selected = sizes.isEmpty
+            ? null
+            : sizes.last as Map<String, dynamic>?;
         final file = selected?['photo'] as Map<String, dynamic>?;
         return VaultEntry(
           id: 'message_$messageId',
@@ -1067,8 +1283,9 @@ class TelegramStorageVaultRepository implements StorageVaultRepository {
     switch (type) {
       case 'updateMessageSendSucceeded':
         final oldMessageId = update['old_message_id'] as int?;
-        final pending =
-            oldMessageId == null ? null : _pendingSends.remove(oldMessageId);
+        final pending = oldMessageId == null
+            ? null
+            : _pendingSends.remove(oldMessageId);
         final finalMessage = update['message'] as Map<String, dynamic>?;
         if (pending != null && finalMessage != null) {
           pending.completer.complete(finalMessage);
@@ -1078,7 +1295,8 @@ class TelegramStorageVaultRepository implements StorageVaultRepository {
           if (pending.transferId != null) {
             _updateTransfer(
               pending.transferId!,
-              status: pending.completedBytesOnSuccess >= pending.totalTransferBytes
+              status:
+                  pending.completedBytesOnSuccess >= pending.totalTransferBytes
                   ? VaultTransferStatus.completed
                   : VaultTransferStatus.running,
               completedBytes: pending.completedBytesOnSuccess,
@@ -1090,12 +1308,14 @@ class TelegramStorageVaultRepository implements StorageVaultRepository {
         break;
       case 'updateMessageSendFailed':
         final oldMessageId = update['old_message_id'] as int?;
-        final pending =
-            oldMessageId == null ? null : _pendingSends.remove(oldMessageId);
+        final pending = oldMessageId == null
+            ? null
+            : _pendingSends.remove(oldMessageId);
         if (pending != null) {
           final error = update['error'] as Map<String, dynamic>?;
           final message =
-              error?['message'] as String? ?? 'Telegram failed to send a vault message.';
+              error?['message'] as String? ??
+              'Telegram failed to send a vault message.';
           pending.completer.completeError(StateError(message));
           if (pending.fileId != null) {
             _trackedFileTransfers.remove(pending.fileId);
@@ -1130,21 +1350,26 @@ class TelegramStorageVaultRepository implements StorageVaultRepository {
 
     final tracked = _trackedFileTransfers[fileId];
     if (tracked != null) {
+      _transferProgressAt[fileId] = DateTime.now();
       final local = file['local'] as Map<String, dynamic>?;
       final remote = file['remote'] as Map<String, dynamic>?;
       final downloaded = local?['downloaded_size'] as int? ?? 0;
       final uploaded = remote?['uploaded_size'] as int? ?? 0;
-      final completed = (tracked.kind == VaultTransferKind.upload
-          ? tracked.baseBytes + math.min(uploaded, tracked.segmentBytes)
-          : tracked.baseBytes + math.min(downloaded, tracked.segmentBytes))
-          .toInt();
+      final completed =
+          (tracked.kind == VaultTransferKind.upload
+                  ? tracked.baseBytes + math.min(uploaded, tracked.segmentBytes)
+                  : tracked.baseBytes +
+                        math.min(downloaded, tracked.segmentBytes))
+              .toInt();
 
       _updateTransfer(
         tracked.transferId,
         status: VaultTransferStatus.running,
         completedBytes: completed,
         totalBytes: tracked.totalTransferBytes,
-        detail: tracked.kind == VaultTransferKind.upload ? 'Uploading' : 'Downloading',
+        detail: tracked.kind == VaultTransferKind.upload
+            ? 'Uploading'
+            : 'Downloading',
       );
 
       final localPath = _completedPath(file);
@@ -1188,8 +1413,24 @@ class TelegramStorageVaultRepository implements StorageVaultRepository {
     _oldestLoadedMessageId = null;
     _hasMoreHistory = true;
     _rootMessagesById.clear();
+    for (final pending in _pendingSends.values) {
+      if (!pending.completer.isCompleted) {
+        pending.completer.completeError(
+          StateError('Account switched during send.'),
+        );
+      }
+    }
     _pendingSends.clear();
+    for (final tracked in _trackedFileTransfers.values) {
+      final downloadCompleter = tracked.downloadCompleter;
+      if (downloadCompleter != null && !downloadCompleter.isCompleted) {
+        downloadCompleter.completeError(
+          StateError('Account switched during transfer.'),
+        );
+      }
+    }
     _trackedFileTransfers.clear();
+    _transferProgressAt.clear();
     _entries = const [];
     _transfers = const [];
     _entriesController.add(_entries);
@@ -1286,6 +1527,55 @@ class TelegramStorageVaultRepository implements StorageVaultRepository {
         )
         .toList(growable: false);
     _transfersController.add(_transfers);
+    _notifyForTransfer(transferId);
+  }
+
+  void _notifyForTransfer(String transferId) {
+    VaultTransfer? current;
+    for (final transfer in _transfers) {
+      if (transfer.id == transferId) {
+        current = transfer;
+        break;
+      }
+    }
+    if (current == null) {
+      return;
+    }
+    final notifications = ZenogramNotifications.instance;
+    switch (current.status) {
+      case VaultTransferStatus.running:
+        if (current.totalBytes > 0) {
+          unawaited(
+            notifications.showTransferProgress(
+              transferId: transferId,
+              label: current.label,
+              progress: current.progress,
+            ),
+          );
+        }
+        break;
+      case VaultTransferStatus.completed:
+        unawaited(
+          notifications.showTransferDone(
+            transferId: transferId,
+            label: current.label,
+            success: true,
+          ),
+        );
+        break;
+      case VaultTransferStatus.failed:
+        unawaited(
+          notifications.showTransferDone(
+            transferId: transferId,
+            label: current.label,
+            success: false,
+            errorMessage: current.errorMessage,
+          ),
+        );
+        break;
+      case VaultTransferStatus.preparing:
+        break;
+    }
   }
 
   void _completeTransfer(
@@ -1306,14 +1596,15 @@ class TelegramStorageVaultRepository implements StorageVaultRepository {
     _updateTransfer(
       transferId,
       status: VaultTransferStatus.failed,
-      errorMessage: error,
+      errorMessage: presentableError(error),
       clearDetail: true,
     );
   }
 
   void _replaceEntry(VaultEntry entry) {
-    _entries =
-        _entries.map((root) => _replaceRecursive(root, entry)).toList(growable: false);
+    _entries = _entries
+        .map((root) => _replaceRecursive(root, entry))
+        .toList(growable: false);
     _entriesController.add(_entries);
   }
 
@@ -1364,8 +1655,9 @@ class TelegramStorageVaultRepository implements StorageVaultRepository {
       final parts = p.split(relativePath);
       var node = root;
       for (final part in parts.take(parts.length - 1)) {
-        final nextPath =
-            node.relativePath.isEmpty ? part : p.join(node.relativePath, part);
+        final nextPath = node.relativePath.isEmpty
+            ? part
+            : p.join(node.relativePath, part);
         node = node.folders.putIfAbsent(
           part,
           () => _FolderNode(name: part, relativePath: nextPath),
@@ -1462,41 +1754,32 @@ class TelegramStorageVaultRepository implements StorageVaultRepository {
   Map<String, dynamic> _inputMessageContentForPath(String path) {
     final kind = _kindForPath(path);
     return switch (kind) {
-      VaultEntryKind.image => {
-          '@type': 'inputMessagePhoto',
-          'photo': {'@type': 'inputFileLocal', 'path': path},
-          'thumbnail': null,
-          'added_sticker_file_ids': const [],
-          'width': 0,
-          'height': 0,
-          'caption': null,
-          'show_caption_above_media': false,
-          'self_destruct_type': null,
-          'has_spoiler': false,
-        },
+      // Vault uploads preserve original bytes: photos go up as documents
+      // because inputMessagePhoto would be re-encoded by Telegram.
+      VaultEntryKind.image => _documentInputContent(path),
       VaultEntryKind.video => {
-          '@type': 'inputMessageVideo',
-          'video': {'@type': 'inputFileLocal', 'path': path},
-          'thumbnail': null,
-          'added_sticker_file_ids': const [],
-          'duration': 0,
-          'width': 0,
-          'height': 0,
-          'supports_streaming': true,
-          'caption': null,
-          'show_caption_above_media': false,
-          'self_destruct_type': null,
-          'has_spoiler': false,
-        },
+        '@type': 'inputMessageVideo',
+        'video': {'@type': 'inputFileLocal', 'path': path},
+        'thumbnail': null,
+        'added_sticker_file_ids': const [],
+        'duration': 0,
+        'width': 0,
+        'height': 0,
+        'supports_streaming': true,
+        'caption': null,
+        'show_caption_above_media': false,
+        'self_destruct_type': null,
+        'has_spoiler': false,
+      },
       VaultEntryKind.audio => {
-          '@type': 'inputMessageAudio',
-          'audio': {'@type': 'inputFileLocal', 'path': path},
-          'album_cover_thumbnail': null,
-          'duration': 0,
-          'title': p.basenameWithoutExtension(path),
-          'performer': '',
-          'caption': null,
-        },
+        '@type': 'inputMessageAudio',
+        'audio': {'@type': 'inputFileLocal', 'path': path},
+        'album_cover_thumbnail': null,
+        'duration': 0,
+        'title': p.basenameWithoutExtension(path),
+        'performer': '',
+        'caption': null,
+      },
       _ => _documentInputContent(path),
     };
   }
@@ -1521,6 +1804,14 @@ class TelegramStorageVaultRepository implements StorageVaultRepository {
   }
 
   Future<String> _defaultExportDirectoryPath() async {
+    try {
+      final external = await getExternalStorageDirectory();
+      if (external != null) {
+        final exportDirectory = Directory(p.join(external.path, 'Zenogram'));
+        await exportDirectory.create(recursive: true);
+        return exportDirectory.path;
+      }
+    } catch (_) {}
     final directory = await getApplicationSupportDirectory();
     final exportDirectory = Directory(p.join(directory.path, 'vault_exports'));
     await exportDirectory.create(recursive: true);
@@ -1533,8 +1824,51 @@ class TelegramStorageVaultRepository implements StorageVaultRepository {
     }
   }
 
+  Future<void> _deleteMessagesBestEffort(
+    int chatId,
+    List<int> messageIds,
+  ) async {
+    final uniqueIds = messageIds.toSet().toList(growable: false);
+    if (uniqueIds.isEmpty) {
+      return;
+    }
+    try {
+      await _bridge.request({
+        '@type': 'deleteMessages',
+        'chat_id': chatId,
+        'message_ids': uniqueIds,
+        'revoke': true,
+      });
+    } catch (_) {
+      // Best effort: leftover chunks stay hidden by the chunk filter.
+    }
+  }
+
+  int get _effectiveDirectUploadLimit {
+    try {
+      final slot = TelegramServiceLocator.instance.runtime.activeSlot;
+      if (slot?.isPremium == true) {
+        return _directUploadLimitPremiumBytes;
+      }
+    } catch (_) {}
+    return _directUploadLimitBytes;
+  }
+
+  int _estimateFolderManifestSize(List<File> files, String rootPath) {
+    var size = 300;
+    for (final file in files) {
+      final relative = p
+          .relative(file.path, from: rootPath)
+          .replaceAll('\\', '/');
+      size += relative.length * 2 + 220;
+    }
+    return size;
+  }
+
   void dispose() {
-    TelegramServiceLocator.instance.runtime.removeListener(_handleRuntimeChanged);
+    TelegramServiceLocator.instance.runtime.removeListener(
+      _handleRuntimeChanged,
+    );
     _refreshDebounce?.cancel();
     _updatesSubscription?.cancel();
     _entriesController.close();
@@ -1562,6 +1896,14 @@ class UnsupportedStorageVaultRepository implements StorageVaultRepository {
 
   @override
   Future<void> deleteEntries(List<VaultEntry> entries) async {
+    throw UnsupportedError('Storage vault is not available on this platform.');
+  }
+
+  @override
+  Future<void> renameEntry({
+    required String entryId,
+    required String title,
+  }) async {
     throw UnsupportedError('Storage vault is not available on this platform.');
   }
 
@@ -1640,10 +1982,7 @@ class _TrackedFileTransfer {
 }
 
 class _FolderNode {
-  _FolderNode({
-    required this.name,
-    required this.relativePath,
-  });
+  _FolderNode({required this.name, required this.relativePath});
 
   final String name;
   final String relativePath;

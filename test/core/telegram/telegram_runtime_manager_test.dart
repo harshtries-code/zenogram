@@ -10,112 +10,115 @@ import 'package:zenogram/core/telegram/telegram_runtime_manager.dart';
 import 'package:zenogram/core/telegram/telegram_runtime_store.dart';
 
 void main() {
-  test('runtime manager creates a provisional slot from an existing account and upgrades it into an authorized account', () async {
-    final factory = FakeTelegramRuntimeFactory();
-    final store = InMemoryTelegramRuntimeStore(
-      persisted: const PersistedTelegramRuntime(
-        activeSlotId: 'slot_primary',
-        slots: [
-          TelegramAccountSlot(
-            slotId: 'slot_primary',
-            databaseDirectoryName: 'td_primary',
-            accountId: 1,
-            displayName: 'Primary',
-            isPremium: false,
-          ),
-        ],
-      ),
-    );
-    final manager = TelegramRuntimeManager(
-      appConfig: const TelegramAppConfig(
-        apiId: 1,
-        apiHash: 'hash',
-        useTestDc: false,
-      ),
-      store: store,
-      runtimeFactory: factory,
-    );
+  test(
+    'runtime manager creates a provisional slot from an existing account and upgrades it into an authorized account',
+    () async {
+      final factory = FakeTelegramRuntimeFactory();
+      final store = InMemoryTelegramRuntimeStore(
+        persisted: const PersistedTelegramRuntime(
+          activeSlotId: 'slot_primary',
+          slots: [
+            TelegramAccountSlot(
+              slotId: 'slot_primary',
+              databaseDirectoryName: 'td_primary',
+              accountId: 1,
+              displayName: 'Primary',
+              isPremium: false,
+            ),
+          ],
+        ),
+      );
+      final manager = TelegramRuntimeManager(
+        appConfig: const TelegramAppConfig(
+          apiId: 1,
+          apiHash: 'hash',
+          useTestDc: false,
+        ),
+        store: store,
+        runtimeFactory: factory,
+      );
 
-    await manager.initialize();
-    expect(manager.slots.single.slotId, 'slot_primary');
-    expect(manager.activeAccountId, 1);
+      await manager.initialize();
+      expect(manager.slots.single.slotId, 'slot_primary');
+      expect(manager.activeAccountId, 1);
 
-    await manager.startAddAccount();
-    expect(manager.activeSlot?.slotId, isNot('slot_primary'));
-    expect(manager.activeSlot?.isAuthorized, isFalse);
+      await manager.startAddAccount();
+      expect(manager.activeSlot?.slotId, isNot('slot_primary'));
+      expect(manager.activeSlot?.isAuthorized, isFalse);
 
-    factory.emitSessions(
-      manager.activeSlotId!,
-      const [
+      factory.emitSessions(manager.activeSlotId!, const [
         TelegramSessionSummary(
           accountId: 10,
           displayName: 'Work',
           isPremium: true,
         ),
-      ],
-    );
-    await Future<void>.delayed(Duration.zero);
+      ]);
+      await Future<void>.delayed(Duration.zero);
 
-    expect(manager.activeAccountId, 10);
-    expect(manager.slots.length, 2);
-    expect(
-      manager.slots.map((slot) => slot.accountId).toList(growable: false),
-      containsAll(<int?>[1, 10]),
-    );
-    expect(
-      store.savedSlots.map((slot) => slot.accountId).toList(growable: false),
-      containsAll(<int?>[1, 10]),
-    );
-  });
+      expect(manager.activeAccountId, 10);
+      expect(manager.slots.length, 2);
+      expect(
+        manager.slots.map((slot) => slot.accountId).toList(growable: false),
+        containsAll(<int?>[1, 10]),
+      );
+      expect(
+        store.savedSlots.map((slot) => slot.accountId).toList(growable: false),
+        containsAll(<int?>[1, 10]),
+      );
+    },
+  );
 
-  test('runtime manager switches accounts and logs out only the selected slot', () async {
-    final factory = FakeTelegramRuntimeFactory();
-    final store = InMemoryTelegramRuntimeStore(
-      persisted: const PersistedTelegramRuntime(
-        activeSlotId: 'slot_a',
-        slots: [
-          TelegramAccountSlot(
-            slotId: 'slot_a',
-            databaseDirectoryName: 'td_a',
-            accountId: 100,
-            displayName: 'Alpha',
-            isPremium: false,
-          ),
-          TelegramAccountSlot(
-            slotId: 'slot_b',
-            databaseDirectoryName: 'td_b',
-            accountId: 200,
-            displayName: 'Beta',
-            isPremium: true,
-          ),
-        ],
-      ),
-    );
-    final manager = TelegramRuntimeManager(
-      appConfig: const TelegramAppConfig(
-        apiId: 1,
-        apiHash: 'hash',
-        useTestDc: false,
-      ),
-      store: store,
-      runtimeFactory: factory,
-    );
+  test(
+    'runtime manager switches accounts and logs out only the selected slot',
+    () async {
+      final factory = FakeTelegramRuntimeFactory();
+      final store = InMemoryTelegramRuntimeStore(
+        persisted: const PersistedTelegramRuntime(
+          activeSlotId: 'slot_a',
+          slots: [
+            TelegramAccountSlot(
+              slotId: 'slot_a',
+              databaseDirectoryName: 'td_a',
+              accountId: 100,
+              displayName: 'Alpha',
+              isPremium: false,
+            ),
+            TelegramAccountSlot(
+              slotId: 'slot_b',
+              databaseDirectoryName: 'td_b',
+              accountId: 200,
+              displayName: 'Beta',
+              isPremium: true,
+            ),
+          ],
+        ),
+      );
+      final manager = TelegramRuntimeManager(
+        appConfig: const TelegramAppConfig(
+          apiId: 1,
+          apiHash: 'hash',
+          useTestDc: false,
+        ),
+        store: store,
+        runtimeFactory: factory,
+      );
 
-    await manager.initialize();
-    expect(manager.activeAccountId, 100);
+      await manager.initialize();
+      expect(manager.activeAccountId, 100);
 
-    await manager.switchToAccount(200);
-    expect(manager.activeAccountId, 200);
-    expect(factory.clientForSlot('slot_a').logoutCalls, isEmpty);
+      await manager.switchToAccount(200);
+      expect(manager.activeAccountId, 200);
+      expect(factory.clientForSlot('slot_a').logoutCalls, isEmpty);
 
-    await manager.logoutAccount(200);
-    expect(factory.clientForSlot('slot_b').logoutCalls, [200]);
-    expect(manager.activeAccountId, 100);
-    expect(
-      manager.slots.map((slot) => slot.accountId).toList(growable: false),
-      [100],
-    );
-  });
+      await manager.logoutAccount(200);
+      expect(factory.clientForSlot('slot_b').logoutCalls, [200]);
+      expect(manager.activeAccountId, 100);
+      expect(
+        manager.slots.map((slot) => slot.accountId).toList(growable: false),
+        [100],
+      );
+    },
+  );
 }
 
 class FakeTelegramRuntimeFactory implements TelegramRuntimeFactory {
@@ -224,6 +227,25 @@ class FakeTelegramClient implements TelegramClient {
     _authStates.add(authState);
   }
 
+  @override
+  Future<void> setChatPinned(int chatId, bool pinned) async {}
+
+  @override
+  Future<void> setChatMuted(int chatId, bool muted) async {}
+
+  @override
+  Future<void> setChatArchived(int chatId, bool archived) async {}
+
+  @override
+  Future<TelegramChatSummary?> resolvePublicChat(String username) async => null;
+
+  @override
+  Future<TelegramChatSummary?> importContact({
+    required String phoneNumber,
+    required String firstName,
+    required String lastName,
+  }) async => null;
+
   void pushSessions(List<TelegramSessionSummary> next) {
     sessions = next;
     authState = next.isEmpty
@@ -268,13 +290,10 @@ class _NoopBridge extends TdlibBridge {
 }
 
 class InMemoryTelegramRuntimeStore implements TelegramRuntimeStore {
-  InMemoryTelegramRuntimeStore({
-    PersistedTelegramRuntime? persisted,
-  }) : _persisted = persisted ??
-            const PersistedTelegramRuntime(
-              activeSlotId: null,
-              slots: [],
-            );
+  InMemoryTelegramRuntimeStore({PersistedTelegramRuntime? persisted})
+    : _persisted =
+          persisted ??
+          const PersistedTelegramRuntime(activeSlotId: null, slots: []);
 
   PersistedTelegramRuntime _persisted;
   String? savedActiveSlotId;

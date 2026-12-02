@@ -13,10 +13,7 @@ abstract class CallsRepository {
   Stream<List<DirectCallSession>> watchDirectCalls();
   Stream<List<VideoChatSummary>> watchVideoChats();
   Future<void> refreshVideoChats(Iterable<ChatSummary> chats);
-  Future<void> discardCall({
-    required int callId,
-    required bool isVideo,
-  });
+  Future<void> discardCall({required int callId, required bool isVideo});
   Future<void> createVideoChat({
     required int chatId,
     required String title,
@@ -134,10 +131,7 @@ class TelegramCallsRepository implements CallsRepository {
   }
 
   @override
-  Future<void> discardCall({
-    required int callId,
-    required bool isVideo,
-  }) async {
+  Future<void> discardCall({required int callId, required bool isVideo}) async {
     final response = await _bridge.request({
       '@type': 'discardCall',
       'call_id': callId,
@@ -173,10 +167,7 @@ class TelegramCallsRepository implements CallsRepository {
     });
     _throwIfError(response);
     final rtmp = td.RtmpUrl.fromJson(response);
-    return VideoChatRtmpCredentials(
-      url: rtmp.url,
-      streamKey: rtmp.streamKey,
-    );
+    return VideoChatRtmpCredentials(url: rtmp.url, streamKey: rtmp.streamKey);
   }
 
   @override
@@ -236,8 +227,7 @@ class TelegramCallsRepository implements CallsRepository {
     final meta = _chatMetaById[_userToPrivateChatId[call.userId]];
     final state = call.state;
     final stateLabel = switch (state.currentObjectId) {
-      'callStatePending' =>
-        call.isOutgoing ? 'Ringing' : 'Incoming call',
+      'callStatePending' => call.isOutgoing ? 'Ringing' : 'Incoming call',
       'callStateExchangingKeys' => 'Connecting',
       'callStateReady' => 'Media bridge required',
       'callStateHangingUp' => 'Ending',
@@ -254,7 +244,8 @@ class TelegramCallsRepository implements CallsRepository {
       isVideo: call.isVideo,
       stateLabel: stateLabel,
       canAccept: false,
-      isEnded: state.currentObjectId == 'callStateDiscarded' ||
+      isEnded:
+          state.currentObjectId == 'callStateDiscarded' ||
           state.currentObjectId == 'callStateError',
       requiresMediaBridge: true,
       debugInfo: state.currentObjectId == 'callStateReady'
@@ -311,7 +302,9 @@ class TelegramCallsRepository implements CallsRepository {
   }
 
   void dispose() {
-    TelegramServiceLocator.instance.runtime.removeListener(_handleRuntimeChanged);
+    TelegramServiceLocator.instance.runtime.removeListener(
+      _handleRuntimeChanged,
+    );
     _updatesSubscription?.cancel();
     _directCallsController.close();
     _videoChatsController.close();
@@ -353,10 +346,7 @@ class UnsupportedCallsRepository implements CallsRepository {
   }
 
   @override
-  Future<void> discardCall({
-    required int callId,
-    required bool isVideo,
-  }) async {
+  Future<void> discardCall({required int callId, required bool isVideo}) async {
     throw UnsupportedError('Calls are not available on this platform.');
   }
 
@@ -391,9 +381,7 @@ class UnsupportedCallsRepository implements CallsRepository {
 }
 
 class _ChatMeta {
-  const _ChatMeta({
-    required this.title,
-  });
+  const _ChatMeta({required this.title});
 
   final String title;
 }

@@ -56,10 +56,7 @@ class VideoChatSummary {
 
 @immutable
 class VideoChatRtmpCredentials {
-  const VideoChatRtmpCredentials({
-    required this.url,
-    required this.streamKey,
-  });
+  const VideoChatRtmpCredentials({required this.url, required this.streamKey});
 
   final String url;
   final String streamKey;

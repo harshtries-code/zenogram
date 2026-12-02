@@ -1,12 +1,6 @@
 import 'package:flutter/foundation.dart';
 
-enum VaultEntryKind {
-  image,
-  video,
-  document,
-  audio,
-  folder,
-}
+enum VaultEntryKind { image, video, document, audio, folder }
 
 @immutable
 class VaultEntry {
@@ -24,6 +18,8 @@ class VaultEntry {
     this.chunkMessageIds = const [],
     this.children = const [],
     this.manifestMessageId,
+    this.chunkSha256 = const [],
+    this.fileSha256,
   });
 
   final String id;
@@ -39,6 +35,8 @@ class VaultEntry {
   final List<VaultEntry> children;
   final List<int> deleteMessageIds;
   final int? manifestMessageId;
+  final List<String> chunkSha256;
+  final String? fileSha256;
 
   bool get isFolder => kind == VaultEntryKind.folder;
   bool get isMedia =>
@@ -65,6 +63,9 @@ class VaultEntry {
     List<int>? deleteMessageIds,
     int? manifestMessageId,
     bool clearManifestMessageId = false,
+    List<String>? chunkSha256,
+    String? fileSha256,
+    bool clearFileSha256 = false,
   }) {
     return VaultEntry(
       id: id ?? this.id,
@@ -72,8 +73,9 @@ class VaultEntry {
       kind: kind ?? this.kind,
       sizeBytes: sizeBytes ?? this.sizeBytes,
       dateSeconds: dateSeconds ?? this.dateSeconds,
-      relativePath:
-          clearRelativePath ? null : relativePath ?? this.relativePath,
+      relativePath: clearRelativePath
+          ? null
+          : relativePath ?? this.relativePath,
       messageId: clearMessageId ? null : messageId ?? this.messageId,
       fileId: clearFileId ? null : fileId ?? this.fileId,
       localPath: clearLocalPath ? null : localPath ?? this.localPath,
@@ -83,6 +85,21 @@ class VaultEntry {
       manifestMessageId: clearManifestMessageId
           ? null
           : manifestMessageId ?? this.manifestMessageId,
+      chunkSha256: chunkSha256 ?? this.chunkSha256,
+      fileSha256: clearFileSha256 ? null : fileSha256 ?? this.fileSha256,
     );
   }
+}
+
+/// Matches an entry against a vault search query.
+///
+/// Empty queries match everything; otherwise every whitespace-separated
+/// token must appear in the title or path (case-insensitive).
+bool vaultEntryMatchesQuery(VaultEntry entry, String query) {
+  final normalized = query.trim().toLowerCase();
+  if (normalized.isEmpty) {
+    return true;
+  }
+  final haystack = '${entry.title} ${entry.relativePath ?? ''}'.toLowerCase();
+  return normalized.split(RegExp(r'\s+')).every(haystack.contains);
 }

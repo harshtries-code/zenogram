@@ -1,4 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:zenogram/ui/common/glass_sheet.dart';
+import 'package:zenogram/core/app/app_version.dart';
+import 'package:zenogram/core/telegram/telegram_client.dart';
 import 'package:zenogram/core/theme/app_theme.dart';
 import 'package:zenogram/features/accounts/application/account_session_controller.dart';
 import 'package:zenogram/features/accounts/domain/account_session.dart';
@@ -8,6 +11,11 @@ import 'package:zenogram/ui/screens/business_screen.dart';
 import 'package:zenogram/ui/screens/calls_screen.dart';
 import 'package:zenogram/ui/screens/chat_thread_screen.dart';
 import 'package:zenogram/ui/screens/linked_devices_screen.dart';
+import 'package:zenogram/ui/screens/data_usage_screen.dart';
+import 'package:zenogram/ui/screens/privacy_screen.dart';
+import 'package:zenogram/ui/screens/profile_screen.dart';
+import 'package:zenogram/ui/screens/proxy_screen.dart';
+import 'package:zenogram/ui/screens/security_screen.dart';
 import 'package:zenogram/ui/screens/stories_screen.dart';
 import 'package:zenogram/ui/screens/zenogram_preferences_screen.dart';
 import 'package:zenogram/ui/shell/widgets/zenogram_app_bar.dart';
@@ -27,6 +35,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   Widget build(BuildContext context) {
     final ext = Theme.of(context).extension<ZThemeExtension>()!;
     final bottomPad = MediaQuery.of(context).padding.bottom + 90;
+    final topPad = MediaQuery.of(context).padding.top + 56;
 
     return AnimatedBuilder(
       animation: _accountController,
@@ -36,14 +45,20 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
         return Scaffold(
           backgroundColor: ext.windowBgGrey,
+          extendBodyBehindAppBar: true,
           appBar: const ZenogramAppBar(showTransferPill: false),
           body: ListView(
             physics: const AlwaysScrollableScrollPhysics(
               parent: ClampingScrollPhysics(),
             ),
-            padding: EdgeInsets.only(bottom: bottomPad),
+            padding: EdgeInsets.only(top: topPad, bottom: bottomPad),
             children: [
-              _ProfileHeader(ext: ext, session: selected),
+              GestureDetector(
+                onTap: selected == null
+                    ? null
+                    : () => _open(const ProfileScreen()),
+                child: _ProfileHeader(ext: ext, session: selected),
+              ),
               _SettingsGroup(
                 ext: ext,
                 label: 'Accounts',
@@ -102,6 +117,34 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     onTap: () => _open(const LinkedDevicesScreen()),
                   ),
                   _SettingsAction(
+                    icon: Icons.vpn_lock_rounded,
+                    color: ext.accentTertiary,
+                    title: 'Proxy',
+                    subtitle: 'Route Telegram through SOCKS5, HTTP, or MTProto',
+                    onTap: () => _open(const ProxyScreen()),
+                  ),
+                  _SettingsAction(
+                    icon: Icons.lock_rounded,
+                    color: ext.accentWarning,
+                    title: 'Two-Step Verification',
+                    subtitle: 'Password, hint, and recovery email',
+                    onTap: () => _open(const SecurityScreen()),
+                  ),
+                  _SettingsAction(
+                    icon: Icons.privacy_tip_rounded,
+                    color: ext.accentSecondary,
+                    title: 'Privacy',
+                    subtitle: 'Last seen, photo, calls, and invites',
+                    onTap: () => _open(const PrivacyScreen()),
+                  ),
+                  _SettingsAction(
+                    icon: Icons.storage_rounded,
+                    color: ext.accentPrimary,
+                    title: 'Data & Storage',
+                    subtitle: 'Usage breakdown and cache clearing',
+                    onTap: () => _open(const DataUsageScreen()),
+                  ),
+                  _SettingsAction(
                     icon: Icons.tune_rounded,
                     color: ext.accentPrimary,
                     title: 'Zenogram Preferences',
@@ -145,7 +188,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     icon: Icons.info_outline_rounded,
                     color: ext.accentPrimary,
                     title: 'About Zenogram',
-                    subtitle: 'Version 0.1.0',
+                    subtitle: 'Version $kZenogramVersion',
                     onTap: _showAbout,
                   ),
                 ],
@@ -205,6 +248,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   ChatSummary? get _savedMessagesChat {
     final chats = TelegramChatRepository.instance().currentChats;
+    final selfId = _selectedAccount?.accountId;
+    if (selfId != null) {
+      for (final chat in chats) {
+        if (chat.type == TelegramConversationType.privateChat &&
+            chat.peerUserId == selfId) {
+          return chat;
+        }
+      }
+    }
     for (final chat in chats) {
       if (chat.title == 'Saved Messages') {
         return chat;
@@ -213,8 +265,30 @@ class _SettingsScreenState extends State<SettingsScreen> {
     return null;
   }
 
-  Future<void> _logout(AccountSession session) {
-    return _accountController.logoutAccount(session.accountId);
+  Future<void> _logout(AccountSession session) async {
+    final confirmed = await showGlassDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Log out?'),
+        content: Text(
+          'This signs out ${session.displayName} on this device. '
+          'Your cloud chats stay safe on Telegram.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('Log Out'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed == true) {
+      await _accountController.logoutAccount(session.accountId);
+    }
   }
 
   Future<void> _open(Widget screen) {
@@ -227,7 +301,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     showAboutDialog(
       context: context,
       applicationName: 'Zenogram',
-      applicationVersion: '0.1.0',
+      applicationVersion: kZenogramVersion,
       applicationLegalese: 'Flutter Telegram client rebuild',
     );
   }

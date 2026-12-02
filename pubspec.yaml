@@ -45,7 +45,15 @@ dependencies:
   video_player: ^2.10.0
   country_picker: ^2.0.27
   flutter_svg: ^2.2.4
-
+  # Pinned below v23: v23+ requires compileSdk 37, which has no
+  # stable platform package on this channel yet.
+  flutter_local_notifications: ^22.3.3
+  app_settings: ^9.1.0
+  crypto: ^3.0.8
+  scrollable_positioned_list: ^0.3.8
+  url_launcher: ^6.3.3
+  just_audio: ^0.10.6
+  qr_flutter: ^4.1.0
 dev_dependencies:
   flutter_test:
     sdk: flutter
@@ -67,13 +75,14 @@ flutter:
   # included with your application, so that you can use the icons in
   # the material Icons class.
   uses-material-design: true
-  assets:
-    - assets/branding/
+  # NOTE: assets/branding/ PNGs are retired; the in-app logo is now
+  # vector-drawn in code (lib/ui/common/zenogram_brand_mark.dart).
+  # Launcher icons still use the native android/res/mipmap artwork.
 
-  # To add assets to your application, add an assets section, like this:
-  # assets:
-  #   - images/a_dot_burr.jpeg
-  #   - images/a_dot_ham.jpeg
+  # Bundled Inter weights for google_fonts (offline-first: matched by
+  # filename, no runtime fetch needed). Do not rename these files.
+  assets:
+    - google_fonts/
 
   # An image asset can refer to one or more resolution-specific "variants", see
   # https://flutter.dev/to/resolution-aware-images

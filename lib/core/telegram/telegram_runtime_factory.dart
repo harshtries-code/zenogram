@@ -66,7 +66,8 @@ class DefaultTelegramRuntimeFactory implements TelegramRuntimeFactory {
 
     return TelegramPlatformRuntime(
       client: UnsupportedPlatformTelegramClient(
-        reason: 'Telegram transport is currently wired only for Android in this build.',
+        reason:
+            'Telegram transport is currently wired only for Android in this build.',
       ),
       bridge: null,
       onDispose: () async {},
