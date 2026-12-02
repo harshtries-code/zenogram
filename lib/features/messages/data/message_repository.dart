@@ -153,4 +153,9 @@ abstract class MessageRepository {
   Future<void> leaveChat(int chatId);
   Future<void> setUserBlocked(int userId, bool blocked);
   Future<bool> isUserBlocked(int userId);
+  Future<String> translateMessageText({
+    required int chatId,
+    required int messageId,
+    required String toLanguageCode,
+  });
 }

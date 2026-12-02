@@ -26,6 +26,7 @@ import 'package:zenogram/features/messages/domain/poll_composer.dart';
 import 'package:zenogram/features/messages/domain/video_note_content.dart';
 import 'package:zenogram/features/messages/domain/message_reaction.dart';
 import 'package:zenogram/features/messages/domain/message_scheduling.dart';
+import 'package:zenogram/features/messages/domain/message_translation.dart';
 import 'package:zenogram/features/messages/domain/reaction_choice.dart';
 import 'package:zenogram/features/messages/domain/typing_text.dart';
 
@@ -966,6 +967,22 @@ class TelegramMessageRepository implements MessageRepository {
       'chat_id': chatId,
     });
     _throwIfError(response);
+  }
+
+  @override
+  Future<String> translateMessageText({
+    required int chatId,
+    required int messageId,
+    required String toLanguageCode,
+  }) async {
+    final response = await _bridge.request({
+      '@type': 'translateMessageText',
+      'chat_id': chatId,
+      'message_id': messageId,
+      'to_language_code': toLanguageCode,
+    });
+    _throwIfError(response);
+    return parseTranslatedText(response);
   }
 
   @override
@@ -2212,6 +2229,15 @@ class UnsupportedMessageRepository implements MessageRepository {
 
   @override
   Future<bool> isUserBlocked(int userId) async {
+    throw UnsupportedError('Message repository is not available here.');
+  }
+
+  @override
+  Future<String> translateMessageText({
+    required int chatId,
+    required int messageId,
+    required String toLanguageCode,
+  }) async {
     throw UnsupportedError('Message repository is not available here.');
   }
 

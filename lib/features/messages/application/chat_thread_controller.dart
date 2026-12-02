@@ -7,6 +7,7 @@ import 'package:zenogram/features/messages/data/message_repository.dart';
 import 'package:zenogram/features/messages/data/telegram_message_repository.dart';
 import 'package:zenogram/features/messages/domain/auto_delete_timer.dart';
 import 'package:zenogram/features/messages/domain/chat_draft.dart';
+import 'package:zenogram/features/messages/domain/message_translation.dart';
 import 'package:zenogram/features/messages/domain/chat_message.dart';
 import 'package:zenogram/features/messages/domain/message_poll.dart';
 import 'package:zenogram/features/messages/domain/message_selection.dart';
@@ -829,6 +830,25 @@ class ChatThreadController extends ChangeNotifier {
       _lastError = error.toString();
       notifyListeners();
       return false;
+    }
+  }
+
+  /// Translates a message, returning null and recording [_lastError] on
+  /// failure.
+  Future<String?> translateMessage(
+    ChatMessage message,
+    String languageCode,
+  ) async {
+    try {
+      return await _repository.translateMessageText(
+        chatId: chat.chatId,
+        messageId: message.id,
+        toLanguageCode: normalizeTranslationLanguageCode(languageCode),
+      );
+    } catch (error) {
+      _lastError = error.toString();
+      notifyListeners();
+      return null;
     }
   }
 
